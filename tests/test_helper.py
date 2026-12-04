@@ -692,6 +692,87 @@ class BrowseHelperTests(unittest.TestCase):
             self.assertFalse(res_err["ok"])
             self.assertEqual(res_err["items"], [])
 
+    def test_list_and_focus_tabs_via_runtime_socket(self) -> None:
+        import socket
+        import threading
+
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime_dir = Path(tmp) / "browse-omarchy-tabs"
+            runtime_dir.mkdir(parents=True)
+
+            # Stale PID should be ignored and cleaned up
+            stale_snap = runtime_dir / "99999999.json"
+            stale_snap.write_text(json.dumps({"pid": 99999999, "tabs": []}), encoding="utf-8")
+
+            pid = os.getpid()
+            snap_file = runtime_dir / f"{pid}.json"
+            snap_file.write_text(
+                json.dumps(
+                    {
+                        "pid": pid,
+                        "browserId": "brave",
+                        "browserName": "Brave",
+                        "tabs": [
+                            {
+                                "tabId": 10,
+                                "windowId": 2,
+                                "index": 1,
+                                "title": "Docs",
+                                "url": "https://docs.example.com/",
+                                "active": False,
+                                "windowFocused": False,
+                                "lastAccessed": 100,
+                            },
+                            {
+                                "tabId": 11,
+                                "windowId": 2,
+                                "index": 0,
+                                "title": "GitHub",
+                                "url": "https://github.com/lalitmee",
+                                "active": True,
+                                "windowFocused": True,
+                                "lastAccessed": 200,
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            proc = self.run_helper(["list-tabs", "--runtime-dir", str(runtime_dir)])
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertTrue(payload["ok"])
+            self.assertFalse(stale_snap.exists())
+            self.assertEqual(len(payload["tabs"]), 2)
+            self.assertEqual(payload["tabs"][0]["title"], "GitHub")
+            self.assertEqual(payload["tabs"][0]["browserId"], "brave")
+
+            sock_path = runtime_dir / f"{pid}.sock"
+            received: list[dict] = []
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            server.bind(str(sock_path))
+            server.listen(1)
+
+            def serve_one() -> None:
+                conn, _ = server.accept()
+                with conn:
+                    data = conn.recv(4096).decode("utf-8").strip()
+                    received.append(json.loads(data))
+                    conn.sendall(b'{"ok":true}\n')
+
+            t = threading.Thread(target=serve_one, daemon=True)
+            t.start()
+            try:
+                focus_proc = self.run_helper(
+                    ["focus-tab", "--pid", str(pid), "--window-id", "2", "--tab-id", "10", "--browser", "brave"],
+                    env_overrides={"XDG_RUNTIME_DIR": tmp, "HYPRLAND_INSTANCE_SIGNATURE": ""},
+                )
+                self.assertEqual(focus_proc.returncode, 0, msg=focus_proc.stderr)
+                self.assertEqual(received, [{"cmd": "focus", "windowId": 2, "tabId": 10}])
+            finally:
+                server.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,8 @@ Usage: browse [command] [args...]
 
 IPC Commands (forwarded to omarchy-shell):
   (none) | toggle              Toggle the browse.omarchy overlay
+  new-bookmark                 Toggle the New Bookmark form
+  tabs                         Toggle Browser Tabs mode
   show                         Show the overlay
   hide                         Hide the overlay
   settings                     Open the in-launcher settings view
@@ -22,6 +24,8 @@ Terminal Commands:
   add <title> <url> [prompt]   Add a global bookmark to bookmarks.json
       [--browser <id>] [--alias <alias>] [--tags <csv>] [--config-dir <dir>]
   list [--config-dir <dir>]    Print global bookmarks as JSON
+  tabs list                    Print live open browser tabs as JSON
+  tabs setup [--extension-id]  Install Chromium/Brave/Vivaldi native host manifests
   edit                         Open bookmarks.json in omarchy-launch-editor
   -h, --help                   Show this help message
 EOF
@@ -203,6 +207,29 @@ cmd_edit() {
   exec omarchy-launch-editor "$dir/bookmarks.json"
 }
 
+cmd_tabs() {
+  if (( $# == 0 )); then
+    exec omarchy-shell browse tabs
+  fi
+  case "$1" in
+    list)
+      shift
+      exec python3 "$HELPER" list-tabs "$@"
+      ;;
+    setup)
+      shift
+      exec python3 "$SCRIPT_DIR/browse-tab-host.py" install-hosts "$@"
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      die_usage "Unknown tabs subcommand: $1"
+      ;;
+  esac
+}
+
 main() {
   if (( $# == 0 )); then
     cmd_toggle
@@ -218,6 +245,15 @@ main() {
       shift
       (( $# == 0 )) || die_usage "toggle accepts no arguments"
       cmd_toggle
+      ;;
+    new-bookmark)
+      shift
+      (( $# == 0 )) || die_usage "new-bookmark accepts no arguments"
+      exec omarchy-shell browse newBookmark
+      ;;
+    tabs)
+      shift
+      cmd_tabs "$@"
       ;;
     show|hide|reload)
       local method="$1"

@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -1511,6 +1512,197 @@ def cmd_suggest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _tabs_runtime_dir() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return Path(runtime) / "browse-omarchy-tabs"
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _send_tab_host_cmd(pid: int, payload: dict[str, Any]) -> dict[str, Any]:
+    sock_path = _tabs_runtime_dir() / f"{pid}.sock"
+    if not sock_path.exists():
+        return {"ok": False, "error": f"Tab host socket not found for PID {pid}"}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(2.0)
+            client.connect(str(sock_path))
+            client.sendall((json.dumps(payload) + "\n").encode("utf-8"))
+            resp = client.recv(4096).decode("utf-8", errors="replace").strip()
+            if resp:
+                return json.loads(resp)
+            return {"ok": True}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def _focus_hyprland_browser(browser_id: str, tab_title: str = "") -> bool:
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return False
+    hyprctl = shutil.which("hyprctl")
+    if not hyprctl:
+        return False
+
+    class_map = {
+        "brave": ("brave-browser", "brave"),
+        "vivaldi": ("vivaldi-stable", "vivaldi"),
+        "chrome": ("google-chrome", "chrome"),
+        "chromium": ("chromium",),
+    }
+    wanted = class_map.get(browser_id.lower(), (browser_id.lower(),))
+
+    try:
+        raw = subprocess.check_output([hyprctl, "clients", "-j"], text=True, timeout=2.0)
+        clients = json.loads(raw)
+    except Exception:
+        return False
+
+    if not isinstance(clients, list):
+        return False
+
+    candidates = [
+        c for c in clients
+        if isinstance(c, dict)
+        and any(w in str(c.get("class") or "").lower() for w in wanted)
+        and str(c.get("address") or "") != ""
+    ]
+    if not candidates:
+        return False
+
+    title_needle = tab_title.strip().lower()
+    chosen = None
+    if title_needle:
+        for c in candidates:
+            if title_needle in str(c.get("title") or "").lower():
+                chosen = c
+                break
+    if chosen is None:
+        candidates.sort(key=lambda c: int(c.get("focusHistoryID", 9999)))
+        chosen = candidates[0]
+
+    addr = str(chosen.get("address") or "")
+    if not addr:
+        return False
+    try:
+        subprocess.run([hyprctl, "dispatch", "focuswindow", f"address:{addr}"], check=False, timeout=2.0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except Exception:
+        return False
+
+
+def cmd_list_tabs(args: argparse.Namespace) -> int:
+    runtime_dir = Path(args.runtime_dir) if getattr(args, "runtime_dir", None) else _tabs_runtime_dir()
+    tabs: list[dict[str, Any]] = []
+    browsers: dict[str, dict[str, Any]] = {}
+
+    if runtime_dir.is_dir():
+        for snap_path in sorted(runtime_dir.glob("*.json")):
+            if snap_path.name.startswith("."):
+                continue
+            try:
+                pid_str = snap_path.stem
+                pid = int(pid_str) if pid_str.isdigit() else 0
+                if pid > 0 and not _pid_alive(pid):
+                    for stale in (snap_path, runtime_dir / f"{pid}.sock"):
+                        try:
+                            if stale.exists():
+                                stale.unlink()
+                        except OSError:
+                            pass
+                    continue
+                with open(snap_path, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if not isinstance(data, dict):
+                    continue
+                bid = str(data.get("browserId") or "browser")
+                bname = str(data.get("browserName") or bid.title())
+                host_pid = int(data.get("pid") or pid or 0)
+                raw_tabs = data.get("tabs") if isinstance(data.get("tabs"), list) else []
+                browsers[f"{bid}:{host_pid}"] = {
+                    "browserId": bid,
+                    "browserName": bname,
+                    "pid": host_pid,
+                    "tabCount": len(raw_tabs),
+                }
+                for t in raw_tabs:
+                    if not isinstance(t, dict):
+                        continue
+                    url = str(t.get("url") or "")
+                    title = str(t.get("title") or url or "Untitled Tab")
+                    tabs.append({
+                        "kind": "tab",
+                        "pid": host_pid,
+                        "tabId": int(t.get("tabId") or 0),
+                        "windowId": int(t.get("windowId") or 0),
+                        "index": int(t.get("index") or 0),
+                        "browserId": bid,
+                        "browserName": bname,
+                        "title": title,
+                        "url": url,
+                        "active": bool(t.get("active")),
+                        "pinned": bool(t.get("pinned")),
+                        "incognito": bool(t.get("incognito")),
+                        "audible": bool(t.get("audible")),
+                        "windowFocused": bool(t.get("windowFocused")),
+                        "lastAccessed": float(t.get("lastAccessed") or 0),
+                    })
+            except Exception:
+                continue
+
+    tabs.sort(
+        key=lambda t: (
+            0 if t.get("windowFocused") else 1,
+            0 if t.get("active") else 1,
+            -float(t.get("lastAccessed") or 0),
+            str(t.get("browserName") or "").lower(),
+            int(t.get("windowId") or 0),
+            int(t.get("index") or 0),
+        )
+    )
+
+    print(json.dumps({
+        "ok": True,
+        "connectedBrowsers": list(browsers.values()),
+        "tabs": tabs,
+    }))
+    return 0
+
+
+def cmd_focus_tab(args: argparse.Namespace) -> int:
+    res = _send_tab_host_cmd(args.pid, {
+        "cmd": "focus",
+        "windowId": args.window_id,
+        "tabId": args.tab_id,
+    })
+    hypr_focused = False
+    if res.get("ok") and args.browser:
+        hypr_focused = _focus_hyprland_browser(args.browser, args.title or "")
+    res["hyprlandFocused"] = hypr_focused
+    print(json.dumps(res))
+    return 0 if res.get("ok") else 1
+
+
+def cmd_close_tab(args: argparse.Namespace) -> int:
+    res = _send_tab_host_cmd(args.pid, {
+        "cmd": "close",
+        "tabId": args.tab_id,
+    })
+    print(json.dumps(res))
+    return 0 if res.get("ok") else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="browse.omarchy Python stdlib helper")
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
@@ -1553,6 +1745,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_suggest.add_argument("--query", required=True, help="User input query")
     p_suggest.add_argument("--cache-dir", default=None, help="Optional cache directory override")
     p_suggest.set_defaults(func=cmd_suggest)
+
+    p_list_tabs = subparsers.add_parser("list-tabs", help="List open browser tabs from native messaging hosts")
+    p_list_tabs.add_argument("--runtime-dir", default=None, help="Optional runtime directory override")
+    p_list_tabs.set_defaults(func=cmd_list_tabs)
+
+    p_focus_tab = subparsers.add_parser("focus-tab", help="Activate a browser tab and focus its window")
+    p_focus_tab.add_argument("--pid", type=int, required=True)
+    p_focus_tab.add_argument("--window-id", type=int, required=True)
+    p_focus_tab.add_argument("--tab-id", type=int, required=True)
+    p_focus_tab.add_argument("--browser", default="")
+    p_focus_tab.add_argument("--title", default="")
+    p_focus_tab.set_defaults(func=cmd_focus_tab)
+
+    p_close_tab = subparsers.add_parser("close-tab", help="Close a browser tab via native messaging host")
+    p_close_tab.add_argument("--pid", type=int, required=True)
+    p_close_tab.add_argument("--tab-id", type=int, required=True)
+    p_close_tab.set_defaults(func=cmd_close_tab)
 
     return parser
 

@@ -179,8 +179,10 @@ test("Launcher.qml and ui/LauncherWindow.qml wire required Omarchy 4.0 overlay a
     assert.match(launcherQml, new RegExp(`\\bfunction\\s+${fn}\\s*\\(`), `Launcher.qml missing ${fn}()`);
   }
   assert.match(launcherQml, /\bGlobalShortcut\s*\{[\s\S]*appid:\s*"browse"[\s\S]*name:\s*"toggle"/);
+  assert.match(launcherQml, /\bGlobalShortcut\s*\{[\s\S]*appid:\s*"browse"[\s\S]*name:\s*"new-bookmark"/);
+  assert.match(launcherQml, /\bGlobalShortcut\s*\{[\s\S]*appid:\s*"browse"[\s\S]*name:\s*"tabs"/);
   assert.match(launcherQml, /\bIpcHandler\s*\{[\s\S]*target:\s*"browse"/);
-  for (const ipcFn of ["toggle", "show", "hide", "search", "openSettings", "reload", "ping"]) {
+  for (const ipcFn of ["toggle", "newBookmark", "tabs", "show", "hide", "search", "openSettings", "reload", "ping"]) {
     assert.match(launcherQml, new RegExp(`\\bfunction\\s+${ipcFn}\\s*\\([^)]*\\)\\s*:\\s*string\\b`), `IpcHandler missing ${ipcFn}(): string`);
   }
 
@@ -203,4 +205,31 @@ test("Launcher.qml and ui/LauncherWindow.qml wire required Omarchy 4.0 overlay a
   assert.match(winQml, /\bViewState\.onShow\s*\(/);
   assert.match(winQml, /\bViewState\.unwindEscape\s*\(/);
   assert.match(winQml, /\bViewState\.openRawInEditor\s*\(/);
+});
+
+test("ViewState supports tabs and editor initialView plus toggleTabs", () => {
+  let state = ViewState.onShow(ViewState.createState(), {
+    needsOnboarding: false,
+    initialView: "tabs"
+  });
+  assert.equal(state.view, "tabs");
+  assert.equal(state.shown, true);
+
+  let toggled = ViewState.toggleTabs(state);
+  assert.equal(toggled.view, "search");
+
+  toggled = ViewState.toggleTabs(toggled);
+  assert.equal(toggled.view, "tabs");
+
+  const escFromTabs = ViewState.unwindEscape(toggled);
+  assert.equal(escFromTabs.effect, "hide");
+  assert.equal(escFromTabs.hidden, true);
+  assert.equal(escFromTabs.state.shown, false);
+
+  const editorInitial = ViewState.onShow(ViewState.createState(), {
+    needsOnboarding: false,
+    initialView: "editor"
+  });
+  assert.equal(editorInitial.view, "editor");
+  assert.equal(editorInitial.editorMode, "create");
 });

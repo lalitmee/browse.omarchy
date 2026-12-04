@@ -30,6 +30,12 @@ Item {
   property var suggestResults: []
   property string suggestProvider: ""
   property string suggestError: ""
+  property var openTabs: []
+  property var connectedTabBrowsers: []
+  property bool tabsLoading: false
+  property bool _tabsRunning: false
+  property bool _tabsExitedHandled: false
+  property bool _pendingTabsFetch: false
 
   property int _suggestSeq: 0
   property int _inFlightSuggestSeq: 0
@@ -272,6 +278,96 @@ Item {
         sync._finishSuggest(-1)
       }
     }
+  }
+
+  Process {
+    id: tabsProcess
+    running: false
+    stdout: StdioCollector { id: tabsOut; waitForEnd: true }
+    stderr: StdioCollector { id: tabsErr; waitForEnd: true }
+
+    onExited: function(exitCode) {
+      sync._finishFetchTabs(exitCode)
+    }
+
+    onRunningChanged: {
+      if (!running && sync._tabsRunning && !sync._tabsExitedHandled) {
+        sync._finishFetchTabs(-1)
+      }
+    }
+  }
+
+  function _finishFetchTabs(exitCode) {
+    if (sync._tabsExitedHandled) return
+    sync._tabsExitedHandled = true
+    sync._tabsRunning = false
+    sync.tabsLoading = false
+
+    var rawStdout = String(tabsOut.text || "").trim()
+    if (exitCode === 0 && rawStdout !== "") {
+      try {
+        var parsed = JSON.parse(rawStdout)
+        sync.connectedTabBrowsers = (parsed && Array.isArray(parsed.connectedBrowsers)) ? parsed.connectedBrowsers : []
+        sync.openTabs = (parsed && Array.isArray(parsed.tabs)) ? parsed.tabs : []
+      } catch (_e) {
+        sync.connectedTabBrowsers = []
+        sync.openTabs = []
+      }
+    } else {
+      sync.connectedTabBrowsers = []
+      sync.openTabs = []
+    }
+
+    if (sync._pendingTabsFetch) {
+      sync._pendingTabsFetch = false
+      sync.fetchTabs()
+    }
+  }
+
+  function fetchTabs() {
+    if (sync._tabsRunning) {
+      sync._pendingTabsFetch = true
+      return
+    }
+    sync._tabsExitedHandled = false
+    sync._tabsRunning = true
+    sync.tabsLoading = true
+    tabsProcess.command = ["python3", sync.helperPath, "list-tabs"]
+    tabsProcess.running = true
+  }
+
+  function focusTab(tab) {
+    if (!tab || typeof tab !== "object") return false
+    var pid = Number(tab.pid || 0)
+    var wid = Number(tab.windowId || 0)
+    var tid = Number(tab.tabId || 0)
+    if (!isFinite(pid) || pid <= 0 || !isFinite(tid) || tid <= 0) return false
+    Quickshell.execDetached([
+      "python3",
+      sync.helperPath,
+      "focus-tab",
+      "--pid", String(Math.floor(pid)),
+      "--window-id", String(Math.floor(wid)),
+      "--tab-id", String(Math.floor(tid)),
+      "--browser", String(tab.browserId || ""),
+      "--title", String(tab.title || "")
+    ])
+    return true
+  }
+
+  function closeTab(tab) {
+    if (!tab || typeof tab !== "object") return false
+    var pid = Number(tab.pid || 0)
+    var tid = Number(tab.tabId || 0)
+    if (!isFinite(pid) || pid <= 0 || !isFinite(tid) || tid <= 0) return false
+    Quickshell.execDetached([
+      "python3",
+      sync.helperPath,
+      "close-tab",
+      "--pid", String(Math.floor(pid)),
+      "--tab-id", String(Math.floor(tid))
+    ])
+    return true
   }
 
   function _finishSuggest(exitCode) {

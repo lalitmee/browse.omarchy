@@ -19,6 +19,17 @@
   "search.hintBrowser": "^B Browser",
   "search.hintActions": "^K Actions",
   "search.hintNew": "^N New",
+  "search.hintTabs": "^T Tabs",
+  "tabs.placeholder": "Filter open browser tabs…",
+  "tabs.hintSwitch": "↵ Switch Tab",
+  "tabs.hintBookmarks": "^T Bookmarks",
+  "tabs.hintRefresh": "^R Refresh",
+  "tabs.emptyTitle": "No matching open tabs",
+  "tabs.emptyNoBridge": "Load the companion extension from extension/ in Brave, Vivaldi, or Chrome and run: browse tabs setup",
+  "tabs.count": {
+    "one": "%1 tab",
+    "other": "%1 tabs"
+  },
   "prompt.defaultPlaceholder": "Enter query…",
   "prompt.browserPill": "in %1",
   "prompt.backHint": "Esc Back",

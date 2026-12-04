@@ -83,6 +83,24 @@ Item {
     else root.show()
   }
 
+  function toggleNewBookmark() {
+    if (root.opened) {
+      if (launcherWindow.isCreatingBookmark()) root.hide()
+      else launcherWindow.openCreateBookmark()
+      return
+    }
+    root.showWithPayload(JSON.stringify({ view: "editor" }))
+  }
+
+  function toggleTabs() {
+    if (root.opened) {
+      if (launcherWindow.isTabsView()) root.hide()
+      else launcherWindow.openTabsView()
+      return
+    }
+    root.showWithPayload(JSON.stringify({ view: "tabs" }))
+  }
+
   Ui.LauncherWindow {
     id: launcherWindow
     shown: root.opened
@@ -98,11 +116,35 @@ Item {
     onPressed: root.toggle()
   }
 
+  GlobalShortcut {
+    appid: "browse"
+    name: "new-bookmark"
+    description: "Toggle New Bookmark in browse.omarchy"
+    onPressed: root.toggleNewBookmark()
+  }
+
+  GlobalShortcut {
+    appid: "browse"
+    name: "tabs"
+    description: "Toggle Browser Tabs in browse.omarchy"
+    onPressed: root.toggleTabs()
+  }
+
   IpcHandler {
     target: "browse"
 
     function toggle(): string {
       root.toggle()
+      return root.opened ? "shown" : "hidden"
+    }
+
+    function newBookmark(): string {
+      root.toggleNewBookmark()
+      return root.opened ? "shown" : "hidden"
+    }
+
+    function tabs(): string {
+      root.toggleTabs()
       return root.opened ? "shown" : "hidden"
     }
 

@@ -76,6 +76,12 @@ function onShow(state, options) {
   } else if (opts.initialView === "onboarding") {
     next.view = "onboarding";
     next.onboardingOrigin = "startup";
+  } else if (opts.initialView === "tabs") {
+    next.view = "tabs";
+    next.onboardingOrigin = "startup";
+  } else if (opts.initialView === "editor") {
+    next.view = "editor";
+    next.onboardingOrigin = "startup";
   } else {
     next.view = "search";
     next.onboardingOrigin = "startup";
@@ -165,6 +171,33 @@ function openSettings(state) {
   next.confirmTarget = null;
   next.view = "settings";
   return next;
+}
+
+function openTabs(state) {
+  var next = cloneState(state);
+  next.actionPanelOpen = false;
+  next.confirmDeleteOpen = false;
+  next.confirmTarget = null;
+  next.promptEntry = null;
+  next.promptPrivate = false;
+  next.promptQuery = "";
+  next.editorMode = "create";
+  next.editorIndex = -1;
+  next.editorEntry = null;
+  next.view = "tabs";
+  return next;
+}
+
+function toggleTabs(state) {
+  var current = cloneState(state);
+  if (current.view === "tabs") {
+    current.actionPanelOpen = false;
+    current.confirmDeleteOpen = false;
+    current.confirmTarget = null;
+    current.view = "search";
+    return current;
+  }
+  return openTabs(current);
 }
 
 function openOnboarding(state, origin) {
@@ -338,6 +371,8 @@ if (typeof module !== "undefined" && module.exports) {
     enterPrompt: enterPrompt,
     openEditor: openEditor,
     openSettings: openSettings,
+    openTabs: openTabs,
+    toggleTabs: toggleTabs,
     openOnboarding: openOnboarding,
     unwindEscape: unwindEscape,
     openRawInEditor: openRawInEditor,

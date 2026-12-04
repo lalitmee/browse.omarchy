@@ -85,20 +85,40 @@ The bundled `bin/browse` script wraps both shell IPC and non-GUI helper actions:
 # Overlay IPC (via omarchy-shell)
 bin/browse                  # Toggle overlay
 bin/browse toggle           # Toggle overlay
+bin/browse new-bookmark     # Toggle New Bookmark form
+bin/browse tabs             # Toggle Browser Tabs mode
 bin/browse show             # Show overlay
 bin/browse hide             # Hide overlay
 bin/browse search "github"  # Open pre-filled with query
 bin/browse settings         # Open Settings view
 bin/browse reload           # Reload files and refresh sync
 
-# Terminal bookmark commands
+# Terminal bookmark & tab commands
 bin/browse add "Omarchy Docs" "https://omarchy.org/manual/"
 bin/browse add "GitHub Code" "https://github.com/search?q={input}&type=code" "Code keywords" --alias ghc --tags dev,search
 bin/browse list             # Print global bookmarks JSON
+bin/browse tabs list        # Print open browser tabs JSON
+bin/browse tabs setup       # Install Chromium/Brave/Vivaldi native messaging host
 bin/browse edit             # Open bookmarks.json in omarchy-launch-editor
 ```
 
-IPC target `browse` also exposes `toggle()`, `show()`, `hide()`, `search(query)`, `openSettings()`, `reload()`, and `ping()` via `omarchy-shell browse <method>`.
+IPC target `browse` also exposes `toggle()`, `newBookmark()`, `tabs()`, `show()`, `hide()`, `search(query)`, `openSettings()`, `reload()`, and `ping()` via `omarchy-shell browse <method>`, plus `GlobalShortcut` names `toggle`, `new-bookmark`, and `tabs` under app ID `browse`.
+
+## Browser Tabs Mode
+
+Switch between **Bookmarks** and **Tabs** inside the launcher with `^T` (or bind `browse:tabs` directly, e.g. `SUPER + ALT + T` in `~/.config/hypr/bindings.lua`).
+
+To stream live open tabs from Brave, Vivaldi, Google Chrome, or Chromium and jump straight to the selected browser window + tab:
+
+1. Install the native messaging host manifests:
+   ```bash
+   ~/.config/omarchy/plugins/lalitmee.browse/bin/browse tabs setup
+   ```
+2. In each browser (`brave://extensions`, `vivaldi://extensions`, or `chrome://extensions`), enable **Developer mode**, click **Load unpacked**, and select:
+   ```text
+   ~/.config/omarchy/plugins/lalitmee.browse/extension
+   ```
+   (The unpacked extension carries a deterministic public key, so its extension ID `oaioheaiemcjmndoefminonblmnnbghn` matches automatically across all Chromium browsers.)
 
 ## Configuration & Storage
 

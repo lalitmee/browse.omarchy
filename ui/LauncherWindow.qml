@@ -344,7 +344,7 @@ PanelWindow {
   function focusSearchInput() {
     Qt.callLater(function() {
       if (!window.shown) return
-      if (window.activeView === "search" || window.activeView === "prompt") {
+      if (window.activeView === "search" || window.activeView === "prompt" || window.activeView === "tabs") {
         omniboxInput.forceActiveFocus()
         omniboxInput.cursorPosition = omniboxInput.text.length
       } else if (window.activeView === "editor") {
@@ -355,6 +355,37 @@ PanelWindow {
         onboardingView.focusDefault()
       }
     })
+  }
+
+  function isCreatingBookmark() {
+    return window.activeView === "editor" && window.viewState.editorMode === "create"
+  }
+
+  function openCreateBookmark() {
+    window.openNewBookmarkForm()
+  }
+
+  function isTabsView() {
+    return window.activeView === "tabs"
+  }
+
+  function openTabsView() {
+    window._updateState(ViewState.openTabs(window.viewState))
+    if (window.sync) window.sync.fetchTabs()
+    window.rebuildTabRows(false)
+    window.focusSearchInput()
+  }
+
+  function toggleTabsMode() {
+    var next = ViewState.toggleTabs(window.viewState)
+    window._updateState(next)
+    if (next.view === "tabs") {
+      if (window.sync) window.sync.fetchTabs()
+      window.rebuildTabRows(false)
+    } else {
+      window.rebuildEntries(false)
+    }
+    window.focusSearchInput()
   }
 
   function prepareOpen(payload) {
@@ -376,6 +407,11 @@ PanelWindow {
         window.sync ? window.sync.openers : [],
         window.sync ? window.sync.bookmarkSources : []
       )
+    } else if (next.view === "editor") {
+      quicklinkForm.loadForCreate()
+    } else if (next.view === "tabs") {
+      if (window.sync) window.sync.fetchTabs()
+      window.rebuildTabRows(false)
     }
     window.focusSearchInput()
   }
@@ -430,6 +466,11 @@ PanelWindow {
     target: window.sync
     function onBrowserBookmarksChanged() { window.rebuildEntries(true) }
     function onExternalBookmarksChanged() { window.rebuildEntries(true) }
+    function onOpenTabsChanged() {
+      if (window.activeView === "tabs") {
+        window.rebuildTabRows(true)
+      }
+    }
     function onSuggestResultsChanged() {
       if (window.activeView === "prompt") {
         window.rebuildPromptRows(true)
@@ -579,6 +620,81 @@ PanelWindow {
         rows[rowIdx].shortcutNumber = shortcut
         shortcut += 1
       }
+    }
+
+    window.pointerMovedRecently = false
+    window.displayRows = rows
+    window.selectedRowIndex = keepRowIdx >= 0 ? keepRowIdx : firstSelectable
+    if (window.selectedRowIndex >= 0) {
+      if (window.selectedRowIndex === firstSelectable) {
+        resultsList.positionViewAtBeginning()
+      } else {
+        resultsList.positionViewAtIndex(window.selectedRowIndex, ListView.Contain)
+      }
+    }
+  }
+
+  function rebuildTabRows(preserveSelection) {
+    var tabs = (window.sync && Array.isArray(window.sync.openTabs)) ? window.sync.openTabs : []
+    var rawQuery = String(window.viewState.query || "").trim().toLowerCase()
+    var tokens = rawQuery === "" ? [] : rawQuery.split(/\s+/)
+
+    var keepId = (preserveSelection && window.selectedEntry) ? String(window.selectedEntry.id || "") : ""
+    var matched = []
+    for (var i = 0; i < tabs.length; i++) {
+      var t = tabs[i]
+      if (!t) continue
+      var title = String(t.title || t.url || "Untitled Tab")
+      var url = String(t.url || "")
+      var bname = String(t.browserName || t.browserId || "Browser")
+      if (tokens.length > 0) {
+        var hay = (title + " " + url + " " + bname).toLowerCase()
+        var ok = true
+        for (var k = 0; k < tokens.length; k++) {
+          if (hay.indexOf(tokens[k]) === -1) {
+            ok = false
+            break
+          }
+        }
+        if (!ok) continue
+      }
+      var badgeParts = [bname]
+      if (t.active) badgeParts.push("Active")
+      if (t.incognito) badgeParts.push("Private")
+      matched.push({
+        id: "tab:" + String(t.pid || 0) + ":" + String(t.windowId || 0) + ":" + String(t.tabId || 0),
+        kind: "tab",
+        pid: Number(t.pid || 0),
+        tabId: Number(t.tabId || 0),
+        windowId: Number(t.windowId || 0),
+        browserId: String(t.browserId || ""),
+        browserName: bname,
+        title: title,
+        url: url,
+        active: Boolean(t.active),
+        windowFocused: Boolean(t.windowFocused),
+        incognito: Boolean(t.incognito),
+        sourceKind: "tab",
+        sourceLabel: badgeParts.join(" · "),
+        parameterized: false,
+        alias: ""
+      })
+    }
+
+    window.totalMatched = matched.length
+    var rows = []
+    var keepRowIdx = -1
+    var firstSelectable = matched.length > 0 ? 0 : -1
+    for (var r = 0; r < matched.length; r++) {
+      if (keepId !== "" && matched[r].id === keepId) {
+        keepRowIdx = r
+      }
+      rows.push({
+        isSection: false,
+        title: matched[r].title,
+        entry: matched[r],
+        shortcutNumber: r < 9 ? (r + 1) : 0
+      })
     }
 
     window.pointerMovedRecently = false
@@ -907,6 +1023,12 @@ PanelWindow {
 
   function activateEntry(entry, isPrivate) {
     if (!entry) return
+    if (entry.kind === "tab") {
+      if (window.sync && window.sync.focusTab(entry)) {
+        window.dismissRequested()
+      }
+      return
+    }
     if (entry.parameterized) {
       suggestDebounceTimer.stop()
       if (window.sync) window.sync.clearSuggestions()
@@ -1262,8 +1384,77 @@ PanelWindow {
       return false
     }
 
+    if (window.activeView === "tabs") {
+      if (ctrl && !alt && !shift && !meta && key === Qt.Key_T) {
+        window.toggleTabsMode()
+        return true
+      }
+      if (ctrl && !alt && !shift && !meta && key === Qt.Key_R) {
+        if (window.sync) window.sync.fetchTabs()
+        window.showNotice(strings.t("tabs.refreshed", "Tabs refreshed"), false)
+        return true
+      }
+      if (ctrl && !alt && !shift && !meta && (key === Qt.Key_W || key === Qt.Key_X)) {
+        if (window.selectedEntry && window.selectedEntry.kind === "tab" && window.sync) {
+          window.sync.closeTab(window.selectedEntry)
+          Qt.callLater(function() { if (window.sync) window.sync.fetchTabs() })
+        }
+        return true
+      }
+      if (ctrl && !alt && !shift && !meta && key === Qt.Key_Y) {
+        window.copyEntryUrl(window.selectedEntry, "")
+        return true
+      }
+      if (ctrl && !alt && !shift && !meta && key === Qt.Key_U) {
+        var clearedTabs = ViewState.cloneState(window.viewState)
+        clearedTabs.query = ""
+        window._updateState(clearedTabs)
+        window.rebuildTabRows(false)
+        return true
+      }
+      if (ctrl && !alt && !shift && !meta && key === Qt.Key_Comma) {
+        window.openSettingsView()
+        return true
+      }
+      if (key === Qt.Key_Up || (ctrl && !alt && !shift && !meta && key === Qt.Key_P)) {
+        window.moveSelection(-1)
+        return true
+      }
+      if (key === Qt.Key_Down || (ctrl && !alt && !shift && !meta && key === Qt.Key_J)) {
+        window.moveSelection(1)
+        return true
+      }
+      if (key === Qt.Key_PageUp) {
+        window.moveSelection(-6)
+        return true
+      }
+      if (key === Qt.Key_PageDown) {
+        window.moveSelection(6)
+        return true
+      }
+      if (alt && !ctrl && !meta && key >= Qt.Key_1 && key <= Qt.Key_9) {
+        var nthTabIdx = window.nthSelectableIndex(key - Qt.Key_0)
+        if (nthTabIdx >= 0 && window.displayRows[nthTabIdx] && window.displayRows[nthTabIdx].entry) {
+          window.selectedRowIndex = nthTabIdx
+          resultsList.positionViewAtIndex(nthTabIdx, ListView.Contain)
+          window.activateEntry(window.displayRows[nthTabIdx].entry, false)
+        }
+        return true
+      }
+      if (enter && !ctrl && !alt && !meta) {
+        window.activateEntry(window.selectedEntry, false)
+        return true
+      }
+      return false
+    }
+
     if (window.activeView !== "search") {
       return false
+    }
+
+    if (ctrl && !alt && !shift && !meta && key === Qt.Key_T) {
+      window.toggleTabsMode()
+      return true
     }
 
     if (ctrl && !alt && !shift && !meta && key === Qt.Key_K) {
@@ -1397,7 +1588,7 @@ PanelWindow {
       anchors.bottomMargin: card.borderBottom
       anchors.leftMargin: card.borderLeft
       anchors.rightMargin: card.borderRight
-      visible: window.activeView === "search" || window.activeView === "prompt"
+      visible: window.activeView === "search" || window.activeView === "prompt" || window.activeView === "tabs"
 
       Item {
         id: headerBar
@@ -1421,6 +1612,28 @@ PanelWindow {
             font.family: Style.font.menuFamily
             font.pixelSize: Style.font.heading
             font.weight: Font.DemiBold
+          }
+
+          Rectangle {
+            id: tabsModePill
+            visible: window.activeView === "tabs"
+            anchors.verticalCenter: parent.verticalCenter
+            height: Style.space(26)
+            width: tabsModeLabel.implicitWidth + Style.space(16)
+            radius: Style.cornerRadius
+            color: Util.alpha(Commons.Color.accent, 0.18)
+            border.width: Math.max(1, Style.space(1))
+            border.color: Util.alpha(Commons.Color.accent, 0.5)
+
+            PlainText {
+              id: tabsModeLabel
+              anchors.centerIn: parent
+              text: "Tabs"
+              color: Commons.Color.accent
+              font.family: Style.font.menuFamily
+              font.pixelSize: Style.font.caption
+              font.weight: Font.DemiBold
+            }
           }
 
           Rectangle {
@@ -1596,7 +1809,9 @@ PanelWindow {
               ? ((window.promptEntry && window.promptEntry.prompt)
                   ? String(window.promptEntry.prompt)
                   : strings.t("prompt.defaultPlaceholder", "Enter query…"))
-              : strings.t("search.placeholder", "Filter bookmarks or type query…")
+              : (window.activeView === "tabs"
+                  ? strings.t("tabs.placeholder", "Filter open browser tabs…")
+                  : strings.t("search.placeholder", "Filter bookmarks or type query…"))
             color: Commons.Color.menu.text
             opacity: 0.45
             font.family: Style.font.menuFamily
@@ -1642,6 +1857,11 @@ PanelWindow {
                 nextSearch.query = omniboxInput.text
                 window.viewState = nextSearch
                 window.rebuildEntries(false)
+              } else if (window.activeView === "tabs") {
+                var nextTabs = ViewState.cloneState(window.viewState)
+                nextTabs.query = omniboxInput.text
+                window.viewState = nextTabs
+                window.rebuildTabRows(false)
               }
             }
           }
@@ -1785,7 +2005,7 @@ PanelWindow {
 
         ListView {
           id: resultsList
-          visible: window.activeView === "search" && window.displayRows.length > 0
+          visible: (window.activeView === "search" || window.activeView === "tabs") && window.displayRows.length > 0
           anchors.fill: parent
           anchors.topMargin: Style.space(4)
           anchors.bottomMargin: Style.space(4)
@@ -1852,17 +2072,19 @@ PanelWindow {
           }
         }
 
-        // Empty Search State
+        // Empty Search / Tabs State
         Column {
-          visible: window.activeView === "search" && window.displayRows.length === 0
+          visible: (window.activeView === "search" || window.activeView === "tabs") && window.displayRows.length === 0
           anchors.centerIn: parent
-          width: Math.min(parent.width - Style.space(40), Style.space(440))
+          width: Math.min(parent.width - Style.space(40), Style.space(480))
           spacing: Style.space(6)
 
           PlainText {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            text: strings.t("search.emptyTitle", "No matching bookmarks")
+            text: window.activeView === "tabs"
+              ? strings.t("tabs.emptyTitle", "No matching open tabs")
+              : strings.t("search.emptyTitle", "No matching bookmarks")
             color: Commons.Color.menu.text
             font.family: Style.font.menuFamily
             font.pixelSize: Style.font.title
@@ -1873,7 +2095,11 @@ PanelWindow {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: strings.t("search.emptySubtitle", "Try another search or press ^N to create a bookmark.")
+            text: window.activeView === "tabs"
+              ? ((window.sync && Array.isArray(window.sync.connectedTabBrowsers) && window.sync.connectedTabBrowsers.length > 0)
+                  ? strings.t("tabs.emptyFiltered", "No open tabs match your filter.")
+                  : strings.t("tabs.emptyNoBridge", "Load the companion extension from extension/ in Brave, Vivaldi, or Chrome and run: browse tabs setup"))
+              : strings.t("search.emptySubtitle", "Try another search or press ^N to create a bookmark.")
             color: Commons.Color.menu.text
             opacity: 0.6
             font.family: Style.font.menuFamily
@@ -1980,7 +2206,9 @@ PanelWindow {
             ? window.statusNotice
             : (window.activeView === "prompt"
                 ? (window.promptPrivate ? strings.t("actions.openPrivate", "Open in Incognito") : window.effectivePromptBrowserLabel)
-                : strings.tn("search.count", window.totalMatched, "%1 bookmarks").replace("%1", String(window.totalMatched)))
+                : (window.activeView === "tabs"
+                    ? strings.tn("tabs.count", window.totalMatched, "%1 tabs").replace("%1", String(window.totalMatched))
+                    : strings.tn("search.count", window.totalMatched, "%1 bookmarks").replace("%1", String(window.totalMatched))))
           color: window.statusNoticeIsError
             ? Commons.Color.urgent
             : (window.statusNotice !== "" ? Commons.Color.accent : Commons.Color.menu.text)
@@ -2005,13 +2233,21 @@ PanelWindow {
                   strings.t("prompt.hintBrowser", "^B Browser"),
                   strings.t("prompt.backHint", "Esc Back")
                 ].join("  ·  ")
-              : [
-                  strings.t("search.hintOpen", "↵ Open / Prompt"),
-                  strings.t("search.hintSource", "^S Source"),
-                  strings.t("search.hintBrowser", "^B Browser"),
-                  strings.t("search.hintActions", "^K Actions"),
-                  strings.t("search.hintNew", "^N New")
-                ].join("  ·  ")
+              : (window.activeView === "tabs"
+                  ? [
+                      strings.t("tabs.hintSwitch", "↵ Switch Tab"),
+                      strings.t("tabs.hintBookmarks", "^T Bookmarks"),
+                      strings.t("tabs.hintRefresh", "^R Refresh"),
+                      strings.t("prompt.backHint", "Esc Back")
+                    ].join("  ·  ")
+                  : [
+                      strings.t("search.hintOpen", "↵ Open / Prompt"),
+                      strings.t("search.hintTabs", "^T Tabs"),
+                      strings.t("search.hintSource", "^S Source"),
+                      strings.t("search.hintBrowser", "^B Browser"),
+                      strings.t("search.hintActions", "^K Actions"),
+                      strings.t("search.hintNew", "^N New")
+                    ].join("  ·  "))
             color: Commons.Color.menu.text
             opacity: 0.6
             font.family: Style.font.menuFamily
