@@ -11,6 +11,9 @@ const REQUIRED_UI_FILES = [
   "ResultRow.qml",
   "ConfirmBar.qml",
   "ActionPanel.qml",
+  "QuicklinkForm.qml",
+  "OnboardingView.qml",
+  "SettingsView.qml",
 ];
 
 function stripComments(source) {
@@ -197,4 +200,39 @@ test("Task 7 components expose expected properties, signals, and PlainText usage
   assert.match(actionPanel, /\bsignal\s+actionTriggered\s*\(\s*string\s+actionId\s*\)/, "ActionPanel.qml missing signal: actionTriggered(actionId)");
   assert.match(actionPanel, /\bsignal\s+closed\s*\(/, "ActionPanel.qml missing signal: closed()");
   assert.match(actionPanel, /\bPlainText\s*\{/, "ActionPanel.qml must use PlainText");
+});
+
+test("Task 8 pushed views expose expected properties, methods, signals, and PlainText usage", () => {
+  const quicklinkForm = stripComments(fs.readFileSync(path.join(UI_DIR, "QuicklinkForm.qml"), "utf8"));
+  for (const fn of ["loadForCreate", "loadForEdit", "loadForPinCopy"]) {
+    assert.match(quicklinkForm, new RegExp(`\\bfunction\\s+${fn}\\s*\\(`), `QuicklinkForm.qml missing method: ${fn}()`);
+  }
+  assert.match(
+    quicklinkForm,
+    /\bsignal\s+saved\s*\(\s*int\s+index\s*,\s*var\s+entry\s*\)/,
+    "QuicklinkForm.qml missing signal: saved(int index, var entry)"
+  );
+  assert.match(quicklinkForm, /\bsignal\s+editRawRequested\s*\(/, "QuicklinkForm.qml missing signal: editRawRequested()");
+  assert.match(quicklinkForm, /\bsignal\s+cancelled\s*\(/, "QuicklinkForm.qml missing signal: cancelled()");
+  assert.match(quicklinkForm, /\bSchema\.validateBookmarkInput\s*\(/, "QuicklinkForm.qml must use Schema.validateBookmarkInput()");
+  assert.match(quicklinkForm, /\bSchema\.hasInputPlaceholder\s*\(/, "QuicklinkForm.qml must use Schema.hasInputPlaceholder()");
+  assert.match(quicklinkForm, /\bPlainText\s*\{/, "QuicklinkForm.qml must use PlainText");
+  assert.match(quicklinkForm, /\bCommons\.Translations\b/, "QuicklinkForm.qml must use Commons.Translations");
+
+  const onboardingView = stripComments(fs.readFileSync(path.join(UI_DIR, "OnboardingView.qml"), "utf8"));
+  assert.match(onboardingView, /\bfunction\s+open\s*\(/, "OnboardingView.qml missing method: open(openers, bookmarkSources)");
+  assert.match(onboardingView, /\bsignal\s+completed\s*\(\s*var\s+result\s*\)/, "OnboardingView.qml missing signal: completed(var result)");
+  assert.match(onboardingView, /\bsignal\s+skipped\s*\(/, "OnboardingView.qml missing signal: skipped()");
+  assert.match(onboardingView, /\bPlainText\s*\{/, "OnboardingView.qml must use PlainText");
+  assert.match(onboardingView, /\bCommons\.Translations\b/, "OnboardingView.qml must use Commons.Translations");
+
+  const settingsView = stripComments(fs.readFileSync(path.join(UI_DIR, "SettingsView.qml"), "utf8"));
+  assert.match(settingsView, /\bproperty\s+var\s+store\b/, "SettingsView.qml missing property: store");
+  assert.match(settingsView, /\bproperty\s+var\s+sync\b/, "SettingsView.qml missing property: sync");
+  assert.match(settingsView, /\bsignal\s+backRequested\s*\(/, "SettingsView.qml missing signal: backRequested()");
+  assert.match(settingsView, /\bsignal\s+rerunOnboardingRequested\s*\(/, "SettingsView.qml missing signal: rerunOnboardingRequested()");
+  assert.match(settingsView, /\bsignal\s+refreshSyncRequested\s*\(/, "SettingsView.qml missing signal: refreshSyncRequested()");
+  assert.match(settingsView, /\bsignal\s+editRawConfigRequested\s*\(/, "SettingsView.qml missing signal: editRawConfigRequested()");
+  assert.match(settingsView, /\bPlainText\s*\{/, "SettingsView.qml must use PlainText");
+  assert.match(settingsView, /\bCommons\.Translations\b/, "SettingsView.qml must use Commons.Translations");
 });
