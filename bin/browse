@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)"
+HELPER="$SCRIPT_DIR/browse-helper.py"
+PLUGIN_ID="lalitmee.browse"
+
+usage() {
+  cat <<'EOF'
+Usage: browse [command] [args...]
+
+IPC Commands (forwarded to omarchy-shell):
+  (none) | toggle              Toggle the browse.omarchy overlay
+  show                         Show the overlay
+  hide                         Hide the overlay
+  settings                     Open the in-launcher settings view
+  reload                       Reload bookmarks and config
+  search <query>               Open the overlay pre-filled with <query>
+
+Terminal Commands:
+  add <title> <url> [prompt]   Add a global bookmark to bookmarks.json
+      [--browser <id>] [--alias <alias>] [--tags <csv>] [--config-dir <dir>]
+  list [--config-dir <dir>]    Print global bookmarks as JSON
+  edit                         Open bookmarks.json in omarchy-launch-editor
+  -h, --help                   Show this help message
+EOF
+}
+
+die_usage() {
+  echo "Error: $*" >&2
+  usage >&2
+  exit 1
+}
+
+config_dir() {
+  printf '%s/omarchy/browse\n' "${XDG_CONFIG_HOME:-$HOME/.config}"
+}
+
+cmd_toggle() {
+  if omarchy-shell browse toggle 2>/dev/null; then
+    return 0
+  fi
+  exec omarchy-shell shell toggle "$PLUGIN_ID" '{}'
+}
+
+cmd_search() {
+  local query=""
+  if (( $# > 0 )); then
+    local saved_ifs="$IFS"
+    IFS=' '
+    query="$*"
+    IFS="$saved_ifs"
+  fi
+  exec omarchy-shell browse search "$query"
+}
+
+cmd_add() {
+  local -a pos=()
+  local prompt=""
+  local has_prompt=0
+  local browser=""
+  local alias_name=""
+  local tags=""
+  local cfg_dir=""
+
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      --prompt)
+        (( $# >= 2 )) || die_usage "Missing value for --prompt"
+        prompt="$2"
+        has_prompt=1
+        shift 2
+        ;;
+      --prompt=*)
+        prompt="${1#--prompt=}"
+        has_prompt=1
+        shift
+        ;;
+      --browser)
+        (( $# >= 2 )) || die_usage "Missing value for --browser"
+        browser="$2"
+        shift 2
+        ;;
+      --browser=*)
+        browser="${1#--browser=}"
+        shift
+        ;;
+      --alias)
+        (( $# >= 2 )) || die_usage "Missing value for --alias"
+        alias_name="$2"
+        shift 2
+        ;;
+      --alias=*)
+        alias_name="${1#--alias=}"
+        shift
+        ;;
+      --tags)
+        (( $# >= 2 )) || die_usage "Missing value for --tags"
+        tags="$2"
+        shift 2
+        ;;
+      --tags=*)
+        tags="${1#--tags=}"
+        shift
+        ;;
+      --config-dir)
+        (( $# >= 2 )) || die_usage "Missing value for --config-dir"
+        cfg_dir="$2"
+        shift 2
+        ;;
+      --config-dir=*)
+        cfg_dir="${1#--config-dir=}"
+        shift
+        ;;
+      --)
+        shift
+        pos+=("$@")
+        break
+        ;;
+      -*)
+        die_usage "Unknown option for add: $1"
+        ;;
+      *)
+        pos+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  if (( ${#pos[@]} < 2 || ${#pos[@]} > 3 )); then
+    die_usage "Usage: browse add <title> <url> [prompt]"
+  fi
+
+  local title="${pos[0]}"
+  local url="${pos[1]}"
+  if (( ${#pos[@]} == 3 )); then
+    if (( has_prompt )); then
+      die_usage "Cannot specify both positional [prompt] and --prompt"
+    fi
+    prompt="${pos[2]}"
+    has_prompt=1
+  fi
+
+  local -a args=(cli-add "--title=$title" "--url=$url")
+  if (( has_prompt )); then
+    args+=("--prompt=$prompt")
+  fi
+  if [[ -n "$browser" ]]; then
+    args+=("--browser=$browser")
+  fi
+  if [[ -n "$alias_name" ]]; then
+    args+=("--alias=$alias_name")
+  fi
+  if [[ -n "$tags" ]]; then
+    args+=("--tags=$tags")
+  fi
+  if [[ -n "$cfg_dir" ]]; then
+    args+=("--config-dir=$cfg_dir")
+  fi
+
+  exec python3 "$HELPER" "${args[@]}"
+}
+
+cmd_list() {
+  local cfg_dir=""
+  while (( $# > 0 )); do
+    case "$1" in
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      --config-dir)
+        (( $# >= 2 )) || die_usage "Missing value for --config-dir"
+        cfg_dir="$2"
+        shift 2
+        ;;
+      --config-dir=*)
+        cfg_dir="${1#--config-dir=}"
+        shift
+        ;;
+      *)
+        die_usage "Unknown argument for list: $1"
+        ;;
+    esac
+  done
+
+  local -a args=(cli-list)
+  if [[ -n "$cfg_dir" ]]; then
+    args+=("--config-dir=$cfg_dir")
+  fi
+  exec python3 "$HELPER" "${args[@]}"
+}
+
+cmd_edit() {
+  local dir
+  dir="$(config_dir)"
+  mkdir -p -- "$dir"
+  exec omarchy-launch-editor "$dir/bookmarks.json"
+}
+
+main() {
+  if (( $# == 0 )); then
+    cmd_toggle
+    return
+  fi
+
+  case "$1" in
+    -h|--help|help)
+      usage
+      exit 0
+      ;;
+    toggle)
+      shift
+      (( $# == 0 )) || die_usage "toggle accepts no arguments"
+      cmd_toggle
+      ;;
+    show|hide|reload)
+      local method="$1"
+      shift
+      (( $# == 0 )) || die_usage "$method accepts no arguments"
+      exec omarchy-shell browse "$method"
+      ;;
+    settings)
+      shift
+      (( $# == 0 )) || die_usage "settings accepts no arguments"
+      exec omarchy-shell browse openSettings
+      ;;
+    search)
+      shift
+      cmd_search "$@"
+      ;;
+    add)
+      shift
+      cmd_add "$@"
+      ;;
+    list)
+      shift
+      cmd_list "$@"
+      ;;
+    edit)
+      shift
+      (( $# == 0 )) || die_usage "edit accepts no arguments"
+      cmd_edit
+      ;;
+    *)
+      die_usage "Unknown command: $1"
+      ;;
+  esac
+}
+
+main "$@"
