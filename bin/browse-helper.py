@@ -1,0 +1,1231 @@
+#!/usr/bin/env python3
+"""Python 3 stdlib helper for browse.omarchy.
+
+Provides browser opener and bookmark source discovery, SQLite & external
+bookmark synchronization, atomic JSON writes, validated URL launching,
+and CLI list/add operations.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import tomllib
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+
+SCHEMA_VERSION = 1
+DEFAULT_PROMPT = "Enter query\u2026"
+
+SYSTEM_OPENER = {
+    "id": "system",
+    "name": "System Default (Omarchy)",
+    "desktopId": "",
+    "exec": "omarchy-launch-browser",
+    "privateFlag": "--private",
+}
+
+CANONICAL_BROWSER_BY_EXEC: dict[str, tuple[str, str]] = {
+    "brave": ("brave", "--incognito"),
+    "brave-browser": ("brave", "--incognito"),
+    "brave-bin": ("brave", "--incognito"),
+    "vivaldi": ("vivaldi", "--incognito"),
+    "vivaldi-stable": ("vivaldi", "--incognito"),
+    "vivaldi-snapshot": ("vivaldi", "--incognito"),
+    "google-chrome": ("google-chrome", "--incognito"),
+    "google-chrome-stable": ("google-chrome", "--incognito"),
+    "google-chrome-beta": ("google-chrome", "--incognito"),
+    "google-chrome-unstable": ("google-chrome", "--incognito"),
+    "chromium": ("chromium", "--incognito"),
+    "chromium-browser": ("chromium", "--incognito"),
+    "firefox": ("firefox", "--private-window"),
+    "firefox-bin": ("firefox", "--private-window"),
+    "firefox-esr": ("firefox", "--private-window"),
+    "zen": ("zen", "--private-window"),
+    "zen-browser": ("zen", "--private-window"),
+    "zen-bin": ("zen", "--private-window"),
+    "librewolf": ("librewolf", "--private-window"),
+    "waterfox": ("waterfox", "--private-window"),
+    "floorp": ("floorp", "--private-window"),
+    "microsoft-edge": ("microsoft-edge", "--inprivate"),
+    "microsoft-edge-stable": ("microsoft-edge", "--inprivate"),
+    "microsoft-edge-beta": ("microsoft-edge", "--inprivate"),
+    "microsoft-edge-dev": ("microsoft-edge", "--inprivate"),
+    "opera": ("opera", "--private"),
+    "helium": ("helium", "--incognito"),
+    "helium-browser": ("helium", "--incognito"),
+    "ungoogled-chromium": ("ungoogled-chromium", "--incognito"),
+}
+
+SQLITE_SOURCE_LABELS: dict[str, str] = {
+    "firefox": "Firefox",
+    "zen": "Zen",
+}
+
+FIREFOX_ROOT_GUIDS = frozenset(
+    {
+        "root________",
+        "menu________",
+        "toolbar_____",
+        "unfiled_____",
+        "mobile______",
+        "tags________",
+    }
+)
+
+FIREFOX_ROOT_TITLES = frozenset(
+    {
+        "",
+        "placesRoot",
+        "menu",
+        "toolbar",
+        "unfiled",
+        "mobile",
+        "tags",
+        "Bookmarks Menu",
+        "Bookmarks Toolbar",
+        "Other Bookmarks",
+        "Mobile Bookmarks",
+    }
+)
+
+FIELD_CODE_RE = re.compile(r"^%[fFuUdDnNickvm]$")
+SAFE_HTTP_PREFIX_RE = re.compile(r"^https?://[^/?#]+", re.IGNORECASE)
+CONTROL_OR_SPACE_RE = re.compile(r"[\x00-\x1f\x7f\s]")
+
+
+def get_home_dir() -> Path:
+    env_home = os.environ.get("HOME", "").strip()
+    if env_home:
+        return Path(env_home).expanduser()
+    return Path.home()
+
+
+def get_xdg_config_home() -> Path:
+    xdg_cfg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if xdg_cfg:
+        return Path(xdg_cfg).expanduser()
+    return get_home_dir() / ".config"
+
+
+def resolve_browse_config_dir(config_dir_arg: str | None) -> Path:
+    if config_dir_arg and config_dir_arg.strip():
+        return Path(config_dir_arg.strip()).expanduser()
+    return get_xdg_config_home() / "omarchy" / "browse"
+
+
+def get_xdg_data_dirs() -> list[Path]:
+    xdg_data_home = os.environ.get("XDG_DATA_HOME", "").strip()
+    home_dir = Path(xdg_data_home).expanduser() if xdg_data_home else (get_home_dir() / ".local" / "share")
+
+    if "XDG_DATA_DIRS" in os.environ:
+        raw_sys = os.environ["XDG_DATA_DIRS"]
+    else:
+        raw_sys = "/usr/local/share:/usr/share"
+
+    dirs: list[Path] = [home_dir]
+    for entry in raw_sys.split(":"):
+        cleaned = entry.strip()
+        if cleaned:
+            dirs.append(Path(cleaned).expanduser())
+    return dirs
+
+
+def is_safe_http_url(url: Any) -> bool:
+    """Return True only for non-empty http:// or https:// URLs without spaces/control chars."""
+    if not isinstance(url, str):
+        return False
+    trimmed = url.strip()
+    if not trimmed or CONTROL_OR_SPACE_RE.search(trimmed):
+        return False
+    if not SAFE_HTTP_PREFIX_RE.match(trimmed):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(trimmed)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
+
+
+def has_input_placeholder(url: Any) -> bool:
+    return isinstance(url, str) and ("{input}" in url or "%s" in url)
+
+
+def normalize_string_list(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    result: list[str] = []
+    for item in raw:
+        if isinstance(item, str):
+            trimmed = item.strip()
+            if trimmed:
+                result.append(trimmed)
+    return result
+
+
+def validate_global_bookmark(entry: Any) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate and normalize a global bookmarks.json entry matching core/Schema.js."""
+    if not isinstance(entry, dict):
+        return None, "Bookmark entry must be an object."
+
+    raw_title = entry.get("title")
+    title = raw_title.strip() if isinstance(raw_title, str) else ""
+    if not title:
+        return None, "Title is required."
+
+    raw_url = entry.get("url")
+    url = raw_url.strip() if isinstance(raw_url, str) else ""
+    if not url:
+        return None, "URL is required."
+    if not is_safe_http_url(url):
+        return None, "URL must use http:// or https://."
+
+    raw_prompt = entry.get("prompt")
+    prompt_str = raw_prompt.strip() if isinstance(raw_prompt, str) else ""
+    prompt = prompt_str if prompt_str else (DEFAULT_PROMPT if has_input_placeholder(url) else "")
+
+    raw_browser = entry.get("browser")
+    browser_str = raw_browser.strip() if isinstance(raw_browser, str) else ""
+    browser = browser_str if browser_str else "default"
+
+    raw_alias = entry.get("alias")
+    alias = raw_alias.strip() if isinstance(raw_alias, str) else ""
+
+    tags = normalize_string_list(entry.get("tags"))
+
+    return {
+        "title": title,
+        "url": url,
+        "prompt": prompt,
+        "browser": browser,
+        "alias": alias,
+        "tags": tags,
+    }, None
+
+
+def make_synced_entry(
+    *,
+    title: str,
+    url: str,
+    source_id: str,
+    source_label: str,
+    source_kind: str,
+    folder: str = "",
+    prompt: str = "",
+    browser: str = "default",
+    alias: str = "",
+    tags: list[str] | None = None,
+) -> dict[str, Any] | None:
+    clean_url = url.strip() if isinstance(url, str) else ""
+    if not is_safe_http_url(clean_url):
+        return None
+    clean_title = title.strip() if isinstance(title, str) else ""
+    if not clean_title:
+        clean_title = clean_url
+    parameterized = has_input_placeholder(clean_url)
+    clean_prompt = prompt.strip() if isinstance(prompt, str) else ""
+    if not clean_prompt and parameterized:
+        clean_prompt = DEFAULT_PROMPT
+    clean_browser = browser.strip() if isinstance(browser, str) and browser.strip() else "default"
+    clean_alias = alias.strip() if isinstance(alias, str) else ""
+    return {
+        "title": clean_title,
+        "url": clean_url,
+        "prompt": clean_prompt,
+        "browser": clean_browser,
+        "alias": clean_alias,
+        "tags": tags if tags is not None else [],
+        "folder": folder.strip() if isinstance(folder, str) else "",
+        "sourceId": source_id,
+        "sourceLabel": source_label,
+        "sourceKind": source_kind,
+        "parameterized": parameterized,
+    }
+
+
+def _parse_desktop_entry_section(path: Path) -> dict[str, str]:
+    """Read key=value pairs from [Desktop Entry], tolerating duplicate keys."""
+    fields: dict[str, str] = {}
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return fields
+
+    in_main_section = False
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            if line == "[Desktop Entry]":
+                in_main_section = True
+                continue
+            if in_main_section:
+                break
+            continue
+        if not in_main_section or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key and key not in fields:
+            fields[key] = value.strip()
+    return fields
+
+
+def _extract_exec_binary(exec_raw: str) -> tuple[str, list[str]] | None:
+    if not exec_raw:
+        return None
+    try:
+        tokens = shlex.split(exec_raw)
+    except ValueError:
+        tokens = exec_raw.split()
+
+    cleaned = [tok.replace("%%", "%") for tok in tokens if not FIELD_CODE_RE.match(tok)]
+    if not cleaned:
+        return None
+
+    idx = 0
+    if os.path.basename(cleaned[0]) == "env":
+        idx = 1
+        while idx < len(cleaned) and "=" in cleaned[idx] and not cleaned[idx].startswith("-"):
+            idx += 1
+    if idx >= len(cleaned):
+        return None
+
+    cmd = cleaned[idx]
+    args = cleaned[idx + 1 :]
+    return cmd, args
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9._-]+", "-", value.strip().lower()).strip("-")
+    return slug or "browser"
+
+
+def _classify_browser(exec_cmd: str, desktop_id: str) -> tuple[str, str]:
+    exec_base = os.path.basename(exec_cmd).lower()
+    if exec_base in CANONICAL_BROWSER_BY_EXEC:
+        return CANONICAL_BROWSER_BY_EXEC[exec_base]
+
+    stem = desktop_id[:-8] if desktop_id.endswith(".desktop") else desktop_id
+    stem_lower = stem.lower()
+    combined = f"{exec_base} {stem_lower}"
+
+    if any(token in combined for token in ("firefox", "zen", "librewolf", "waterfox", "floorp", "torbrowser", "tor-browser")):
+        private_flag = "--private-window"
+    elif "edge" in combined:
+        private_flag = "--inprivate"
+    elif "opera" in combined:
+        private_flag = "--private"
+    elif any(token in combined for token in ("brave", "vivaldi", "chrome", "chromium", "helium", "thorium")):
+        private_flag = "--incognito"
+    else:
+        private_flag = ""
+
+    return _slugify(stem), private_flag
+
+
+def discover_openers() -> list[dict[str, str]]:
+    discovered: list[dict[str, str]] = []
+    seen_desktop_ids: set[str] = set()
+    seen_opener_ids: set[str] = set()
+
+    for data_dir in get_xdg_data_dirs():
+        apps_dir = data_dir / "applications"
+        if not apps_dir.is_dir():
+            continue
+        try:
+            entries = sorted(apps_dir.glob("*.desktop"), key=lambda p: p.name)
+        except OSError:
+            continue
+
+        for desktop_path in entries:
+            desktop_id = desktop_path.name
+            if desktop_id in seen_desktop_ids:
+                continue
+            seen_desktop_ids.add(desktop_id)
+
+            if desktop_id == "omarchy-browser.desktop":
+                continue
+            if not desktop_path.is_file():
+                continue
+
+            fields = _parse_desktop_entry_section(desktop_path)
+            if not fields:
+                continue
+            if fields.get("Type", "Application") != "Application":
+                continue
+            if fields.get("Hidden", "").lower() == "true":
+                continue
+            if fields.get("NoDisplay", "").lower() == "true":
+                continue
+
+            categories = {c.strip() for c in fields.get("Categories", "").split(";") if c.strip()}
+            mimetypes = {m.strip() for m in fields.get("MimeType", "").split(";") if m.strip()}
+            if "WebBrowser" not in categories and "x-scheme-handler/https" not in mimetypes:
+                continue
+
+            try_exec = fields.get("TryExec", "").strip()
+            if try_exec and not shutil.which(try_exec):
+                continue
+
+            parsed_exec = _extract_exec_binary(fields.get("Exec", ""))
+            if not parsed_exec:
+                continue
+            exec_cmd, exec_args = parsed_exec
+            if desktop_id.endswith(".settings.desktop") or "--settings" in exec_args:
+                continue
+            if not shutil.which(exec_cmd):
+                continue
+
+            opener_id, private_flag = _classify_browser(exec_cmd, desktop_id)
+            if opener_id == "system" or opener_id in seen_opener_ids:
+                continue
+            seen_opener_ids.add(opener_id)
+
+            name = fields.get("Name", "").strip() or opener_id
+            discovered.append(
+                {
+                    "id": opener_id,
+                    "name": name,
+                    "desktopId": desktop_id,
+                    "exec": exec_cmd,
+                    "privateFlag": private_flag,
+                }
+            )
+
+    discovered.sort(key=lambda item: (item["name"].lower(), item["id"]))
+    return [dict(SYSTEM_OPENER), *discovered]
+
+
+def _find_mozilla_places(base_dirs: list[Path], fallback_pattern: Path) -> tuple[str, bool]:
+    candidates: list[Path] = []
+    for base in base_dirs:
+        if not base.is_dir():
+            continue
+        for pattern in ("*.default*/places.sqlite", "*/places.sqlite"):
+            matched = [p for p in base.glob(pattern) if p.is_file()]
+            if matched:
+                candidates.extend(matched)
+                break
+        if candidates:
+            break
+
+    if not candidates:
+        return str(fallback_pattern), False
+
+    best = max(candidates, key=lambda p: p.stat().st_mtime)
+    return str(best), True
+
+
+def discover_bookmark_sources() -> list[dict[str, Any]]:
+    config_home = get_xdg_config_home()
+    home_dir = get_home_dir()
+
+    chromium_defs = [
+        ("brave", "Brave", config_home / "BraveSoftware" / "Brave-Browser" / "Default" / "Bookmarks"),
+        ("vivaldi", "Vivaldi", config_home / "vivaldi" / "Default" / "Bookmarks"),
+        ("google-chrome", "Google Chrome", config_home / "google-chrome" / "Default" / "Bookmarks"),
+        ("chromium", "Chromium", config_home / "chromium" / "Default" / "Bookmarks"),
+    ]
+
+    sources: list[dict[str, Any]] = []
+    for source_id, label, bookmark_path in chromium_defs:
+        sources.append(
+            {
+                "id": source_id,
+                "label": label,
+                "path": str(bookmark_path),
+                "found": bookmark_path.is_file(),
+                "kind": "chromium-json",
+            }
+        )
+
+    ff_path, ff_found = _find_mozilla_places(
+        [home_dir / ".mozilla" / "firefox"],
+        home_dir / ".mozilla" / "firefox" / "*.default*" / "places.sqlite",
+    )
+    sources.append(
+        {
+            "id": "firefox",
+            "label": "Firefox",
+            "path": ff_path,
+            "found": ff_found,
+            "kind": "sqlite",
+        }
+    )
+
+    zen_path, zen_found = _find_mozilla_places(
+        [home_dir / ".zen", config_home / "zen"],
+        home_dir / ".zen" / "*.default*" / "places.sqlite",
+    )
+    sources.append(
+        {
+            "id": "zen",
+            "label": "Zen",
+            "path": zen_path,
+            "found": zen_found,
+            "kind": "sqlite",
+        }
+    )
+
+    return sources
+
+
+def read_sqlite_places(source_id: str, db_path: Path, warnings: list[str]) -> list[dict[str, Any]]:
+    source_label = SQLITE_SOURCE_LABELS.get(source_id, source_id.replace("-", " ").title())
+    if not db_path.is_file():
+        warnings.append(f"SQLite bookmark file not found for {source_id}: {db_path}")
+        return []
+
+    entries: list[dict[str, Any]] = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="browse-sqlite-") as tmpdir:
+            tmp_dir_path = Path(tmpdir)
+            tmp_db = tmp_dir_path / db_path.name
+            shutil.copy2(db_path, tmp_db)
+            for suffix in ("-wal", "-shm"):
+                sidecar = Path(f"{db_path}{suffix}")
+                if sidecar.is_file():
+                    try:
+                        shutil.copy2(sidecar, tmp_dir_path / f"{db_path.name}{suffix}")
+                    except OSError:
+                        pass
+
+            conn = sqlite3.connect(str(tmp_db))
+            try:
+                cols = {
+                    row[1]
+                    for row in conn.execute("PRAGMA table_info(moz_bookmarks)").fetchall()
+                }
+                if not {"id", "type", "fk", "parent", "title"}.issubset(cols):
+                    warnings.append(f"Unexpected moz_bookmarks schema in {db_path}")
+                    return []
+
+                has_guid = "guid" in cols
+                has_position = "position" in cols
+                guid_expr = "guid" if has_guid else "''"
+                order_expr = "b.position, b.id" if has_position else "b.id"
+
+                folder_rows = conn.execute(
+                    f"SELECT id, parent, title, {guid_expr} FROM moz_bookmarks WHERE type = 2 OR fk IS NULL"
+                ).fetchall()
+                folders: dict[int, tuple[int | None, str, str]] = {}
+                tags_roots: set[int] = set()
+                for row_id, parent_id, title, guid in folder_rows:
+                    clean_title = title.strip() if isinstance(title, str) else ""
+                    clean_guid = guid.strip() if isinstance(guid, str) else ""
+                    folders[row_id] = (parent_id, clean_title, clean_guid)
+                    if clean_guid == "tags________" or (
+                        not clean_guid and clean_title == "tags" and parent_id in (0, 1, None)
+                    ):
+                        tags_roots.add(row_id)
+
+                def resolve_folder_path(parent_id: int | None) -> tuple[str, bool]:
+                    parts: list[str] = []
+                    seen: set[int] = set()
+                    curr = parent_id
+                    while curr is not None and curr not in seen:
+                        seen.add(curr)
+                        if curr in tags_roots:
+                            return "", True
+                        info = folders.get(curr)
+                        if info is None:
+                            break
+                        next_parent, f_title, f_guid = info
+                        is_system_root = f_guid in FIREFOX_ROOT_GUIDS or (
+                            not f_guid
+                            and next_parent in (0, 1, None)
+                            and f_title in FIREFOX_ROOT_TITLES
+                        )
+                        if not is_system_root and f_title:
+                            parts.append(f_title)
+                        curr = next_parent
+                    parts.reverse()
+                    return " / ".join(parts), False
+
+                query = (
+                    "SELECT b.parent, b.title, p.url, p.title "
+                    "FROM moz_bookmarks b "
+                    "JOIN moz_places p ON b.fk = p.id "
+                    "WHERE b.type = 1 "
+                    f"ORDER BY {order_expr}"
+                )
+                for parent_id, bm_title, place_url, place_title in conn.execute(query).fetchall():
+                    folder_path, is_tag = resolve_folder_path(parent_id)
+                    if is_tag:
+                        continue
+                    title = ""
+                    if isinstance(bm_title, str) and bm_title.strip():
+                        title = bm_title.strip()
+                    elif isinstance(place_title, str) and place_title.strip():
+                        title = place_title.strip()
+                    elif isinstance(place_url, str):
+                        title = place_url.strip()
+
+                    entry = make_synced_entry(
+                        title=title,
+                        url=place_url or "",
+                        folder=folder_path,
+                        source_id=source_id,
+                        source_label=source_label,
+                        source_kind="browser",
+                    )
+                    if entry is not None:
+                        entries.append(entry)
+            finally:
+                conn.close()
+    except (OSError, sqlite3.DatabaseError) as exc:
+        warnings.append(f"Failed to read SQLite bookmarks from {db_path}: {exc}")
+        return []
+
+    return entries
+
+
+def _strip_yaml_comment(line: str) -> str:
+    in_single = False
+    in_double = False
+    i = 0
+    length = len(line)
+    while i < length:
+        ch = line[i]
+        if ch == "\\" and in_double and i + 1 < length:
+            i += 2
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == "#" and not in_single and not in_double:
+            if i == 0 or line[i - 1].isspace():
+                return line[:i].rstrip()
+        i += 1
+    return line.rstrip()
+
+
+def _unquote_yaml_scalar(raw: str) -> str:
+    text = raw.strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        inner = text[1:-1]
+        return (
+            inner.replace('\\"', '"')
+            .replace("\\\\", "\\")
+            .replace("\\n", "\n")
+            .replace("\\t", "\t")
+        )
+    if len(text) >= 2 and text[0] == "'" and text[-1] == "'":
+        return text[1:-1].replace("''", "'")
+    return text
+
+
+def _split_yaml_kv(text: str) -> tuple[str, str | None] | None:
+    if not text:
+        return None
+    if text[0] in ('"', "'"):
+        quote = text[0]
+        i = 1
+        while i < len(text):
+            if text[i] == "\\" and quote == '"' and i + 1 < len(text):
+                i += 2
+                continue
+            if text[i] == quote:
+                if quote == "'" and i + 1 < len(text) and text[i + 1] == "'":
+                    i += 2
+                    continue
+                break
+            i += 1
+        if i >= len(text) or text[i] != quote:
+            return None
+        key = _unquote_yaml_scalar(text[: i + 1])
+        rest = text[i + 1 :].lstrip()
+        if not rest.startswith(":"):
+            return None
+        after = rest[1:].strip()
+        if not after:
+            return key, None
+        return key, _unquote_yaml_scalar(after)
+
+    for idx, ch in enumerate(text):
+        if ch == ":" and (idx + 1 == len(text) or text[idx + 1].isspace()):
+            key = text[:idx].strip()
+            if not key:
+                return None
+            after = text[idx + 1 :].strip()
+            if not after:
+                return key, None
+            return key, _unquote_yaml_scalar(after)
+    return None
+
+
+def parse_minimal_yaml(content: str) -> Any:
+    """Parse indentation-based YAML mappings and simple lists using stdlib only."""
+    cleaned_lines: list[tuple[int, str]] = []
+    for raw_line in content.splitlines():
+        if "\t" in raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]:
+            raise ValueError("Tab indentation is not supported in YAML")
+        stripped_comment = _strip_yaml_comment(raw_line)
+        content_part = stripped_comment.lstrip(" ")
+        if not content_part or content_part in ("---", "..."):
+            continue
+        indent = len(stripped_comment) - len(content_part)
+        cleaned_lines.append((indent, content_part))
+
+    if not cleaned_lines:
+        return {}
+
+    root: dict[str, Any] | list[Any] = [] if cleaned_lines[0][1].startswith("- ") or cleaned_lines[0][1] == "-" else {}
+    stack: list[tuple[int, dict[str, Any] | list[Any]]] = [(cleaned_lines[0][0], root)]
+
+    idx = 0
+    total = len(cleaned_lines)
+    while idx < total:
+        indent, text = cleaned_lines[idx]
+        while len(stack) > 1 and indent < stack[-1][0]:
+            stack.pop()
+
+        current_indent, container = stack[-1]
+        if indent > current_indent:
+            raise ValueError(f"Unexpected YAML indentation at: {text}")
+
+        if isinstance(container, list):
+            if text == "-":
+                next_container: dict[str, Any] | list[Any] = {}
+                if idx + 1 < total and cleaned_lines[idx + 1][0] > indent:
+                    next_text = cleaned_lines[idx + 1][1]
+                    if next_text == "-" or next_text.startswith("- "):
+                        next_container = []
+                    container.append(next_container)
+                    stack.append((cleaned_lines[idx + 1][0], next_container))
+                else:
+                    container.append("")
+                idx += 1
+                continue
+
+            if text.startswith("- "):
+                item_body = text[2:].strip()
+                kv = _split_yaml_kv(item_body)
+                if kv is not None:
+                    key, val = kv
+                    item_dict: dict[str, Any] = {}
+                    container.append(item_dict)
+                    # Nested entries under "- key: val" align at indent + 2
+                    dict_indent = indent + 2
+                    if val is None:
+                        if idx + 1 < total and cleaned_lines[idx + 1][0] > indent:
+                            next_text = cleaned_lines[idx + 1][1]
+                            child: dict[str, Any] | list[Any] = [] if (next_text == "-" or next_text.startswith("- ")) else {}
+                            item_dict[key] = child
+                            stack.append((dict_indent, item_dict))
+                            stack.append((cleaned_lines[idx + 1][0], child))
+                        else:
+                            item_dict[key] = {}
+                    else:
+                        item_dict[key] = val
+                        if idx + 1 < total and cleaned_lines[idx + 1][0] > indent:
+                            stack.append((cleaned_lines[idx + 1][0], item_dict))
+                else:
+                    container.append(_unquote_yaml_scalar(item_body))
+                idx += 1
+                continue
+
+            raise ValueError(f"Expected YAML list item at: {text}")
+
+        # Mapping container
+        if text == "-" or text.startswith("- "):
+            raise ValueError(f"Unexpected YAML list item inside mapping: {text}")
+
+        kv = _split_yaml_kv(text)
+        if kv is None:
+            raise ValueError(f"Invalid YAML mapping line: {text}")
+        key, val = kv
+        if val is None:
+            if idx + 1 < total and cleaned_lines[idx + 1][0] > indent:
+                next_indent, next_text = cleaned_lines[idx + 1]
+                child_container: dict[str, Any] | list[Any] = (
+                    [] if (next_text == "-" or next_text.startswith("- ")) else {}
+                )
+                container[key] = child_container
+                stack.append((next_indent, child_container))
+            else:
+                container[key] = {}
+        else:
+            container[key] = val
+        idx += 1
+
+    return root
+
+
+def _flatten_mapping_tree(
+    node: Any,
+    folder_parts: list[str],
+    source_id: str,
+    source_label: str,
+    *,
+    fallback_title: str = "",
+) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    if isinstance(node, str):
+        title = fallback_title or node.strip()
+        entry = make_synced_entry(
+            title=title,
+            url=node,
+            folder=" / ".join(folder_parts),
+            source_id=source_id,
+            source_label=source_label,
+            source_kind="external",
+        )
+        if entry is not None:
+            results.append(entry)
+        return results
+
+    if isinstance(node, list):
+        for item in node:
+            results.extend(
+                _flatten_mapping_tree(
+                    item,
+                    folder_parts,
+                    source_id,
+                    source_label,
+                )
+            )
+        return results
+
+    if isinstance(node, dict):
+        if isinstance(node.get("url"), str):
+            raw_title = node.get("title")
+            if not isinstance(raw_title, str) or not raw_title.strip():
+                raw_title = node.get("name")
+            title = raw_title.strip() if isinstance(raw_title, str) and raw_title.strip() else fallback_title
+            raw_folder = node.get("folder")
+            extra_folder = raw_folder.strip() if isinstance(raw_folder, str) and raw_folder.strip() else ""
+            full_folder = " / ".join([*folder_parts, extra_folder] if extra_folder else folder_parts)
+            entry = make_synced_entry(
+                title=title,
+                url=node["url"],
+                prompt=node.get("prompt") if isinstance(node.get("prompt"), str) else "",
+                browser=node.get("browser") if isinstance(node.get("browser"), str) else "default",
+                alias=node.get("alias") if isinstance(node.get("alias"), str) else "",
+                tags=normalize_string_list(node.get("tags")),
+                folder=full_folder,
+                source_id=source_id,
+                source_label=source_label,
+                source_kind="external",
+            )
+            if entry is not None:
+                results.append(entry)
+            return results
+
+        next_folder = [*folder_parts, fallback_title] if fallback_title else list(folder_parts)
+        for key, value in node.items():
+            key_str = str(key).strip()
+            if key_str == "name" and isinstance(value, str) and not is_safe_http_url(value):
+                continue
+            results.extend(
+                _flatten_mapping_tree(
+                    value,
+                    next_folder,
+                    source_id,
+                    source_label,
+                    fallback_title=key_str,
+                )
+            )
+    return results
+
+
+def parse_txt_bookmarks(content: str, source_id: str, source_label: str) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or line.startswith("//"):
+            continue
+        if is_safe_http_url(line):
+            entry = make_synced_entry(
+                title=line,
+                url=line,
+                source_id=source_id,
+                source_label=source_label,
+                source_kind="external",
+            )
+            if entry is not None:
+                results.append(entry)
+            continue
+
+        match = re.match(r"^(.+):\s+([a-zA-Z][a-zA-Z0-9+.-]*:.*)$", line)
+        if not match:
+            match = re.match(r"^(.+?):\s*(https?://.*)$", line, re.IGNORECASE)
+        if not match:
+            continue
+        title, url = match.group(1).strip(), match.group(2).strip()
+        entry = make_synced_entry(
+            title=title,
+            url=url,
+            source_id=source_id,
+            source_label=source_label,
+            source_kind="external",
+        )
+        if entry is not None:
+            results.append(entry)
+    return results
+
+
+def parse_external_file(path: Path, source_id: str, warnings: list[str]) -> list[dict[str, Any]]:
+    if not path.is_file():
+        warnings.append(f"External bookmark file not found: {path}")
+        return []
+
+    source_label = path.name
+    suffix = path.suffix.lower()
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        warnings.append(f"Failed to read external bookmark file {path}: {exc}")
+        return []
+
+    try:
+        if suffix == ".json":
+            parsed = json.loads(content)
+            if isinstance(parsed, dict) and isinstance(parsed.get("bookmarks"), list):
+                return _flatten_mapping_tree(parsed["bookmarks"], [], source_id, source_label)
+            return _flatten_mapping_tree(parsed, [], source_id, source_label)
+        if suffix == ".toml":
+            parsed = tomllib.loads(content)
+            return _flatten_mapping_tree(parsed, [], source_id, source_label)
+        if suffix in (".yaml", ".yml"):
+            parsed = parse_minimal_yaml(content)
+            return _flatten_mapping_tree(parsed, [], source_id, source_label)
+        if suffix == ".txt":
+            return parse_txt_bookmarks(content, source_id, source_label)
+    except (json.JSONDecodeError, tomllib.TOMLDecodeError, ValueError) as exc:
+        warnings.append(f"Failed to parse {path}: {exc}")
+        return []
+
+    warnings.append(f"Unsupported external bookmark format for {path}")
+    return []
+
+
+def assign_external_source_ids(paths: list[Path]) -> list[tuple[Path, str]]:
+    stems = [_slugify(p.stem) for p in paths]
+    counts: dict[str, int] = {}
+    for stem in stems:
+        counts[stem] = counts.get(stem, 0) + 1
+
+    assigned: list[tuple[Path, str]] = []
+    used_ids: set[str] = set()
+    for path, stem in zip(paths, stems):
+        candidate = f"ext-{stem}" if counts[stem] == 1 else f"ext-{_slugify(path.name)}"
+        final_id = candidate
+        suffix = 2
+        while final_id in used_ids:
+            final_id = f"{candidate}-{suffix}"
+            suffix += 1
+        used_ids.add(final_id)
+        assigned.append((path, final_id))
+    return assigned
+
+
+def atomic_write_json(dest_path: Path, data: Any) -> None:
+    serialized = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(dest_path.parent),
+            prefix=f".{dest_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = tmp_file.name
+            tmp_file.write(serialized)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_path, dest_path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+def load_bookmarks_file(bookmarks_path: Path) -> tuple[list[dict[str, Any]], str | None]:
+    if not bookmarks_path.exists():
+        return [], None
+    try:
+        raw_text = bookmarks_path.read_text(encoding="utf-8")
+        parsed = json.loads(raw_text)
+    except (OSError, json.JSONDecodeError) as exc:
+        return [], f"Failed to read {bookmarks_path}: {exc}"
+
+    raw_list: Any
+    if isinstance(parsed, list):
+        raw_list = parsed
+    elif isinstance(parsed, dict) and isinstance(parsed.get("bookmarks"), list):
+        raw_list = parsed["bookmarks"]
+    else:
+        return [], f"Invalid bookmarks format in {bookmarks_path}: expected object with bookmarks array."
+
+    normalized: list[dict[str, Any]] = []
+    for item in raw_list:
+        entry, _err = validate_global_bookmark(item)
+        if entry is not None:
+            normalized.append(entry)
+    return normalized, None
+
+
+def resolve_default_browser_from_config(config_dir: Path) -> str:
+    config_path = config_dir / "config.json"
+    if not config_path.is_file():
+        return "system"
+    try:
+        parsed = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "system"
+    if isinstance(parsed, dict):
+        val = parsed.get("defaultBrowser")
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return "system"
+
+
+def print_json(data: Any) -> None:
+    sys.stdout.write(json.dumps(data, ensure_ascii=False) + "\n")
+
+
+def fail_json(message: str, code: int = 1) -> int:
+    sys.stderr.write(json.dumps({"ok": False, "error": message}, ensure_ascii=False) + "\n")
+    return code
+
+
+def cmd_discover(_args: argparse.Namespace) -> int:
+    print_json(
+        {
+            "openers": discover_openers(),
+            "bookmarkSources": discover_bookmark_sources(),
+        }
+    )
+    return 0
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    warnings: list[str] = []
+    browser_bookmarks: list[dict[str, Any]] = []
+    external_bookmarks: list[dict[str, Any]] = []
+
+    for spec in args.sqlite or []:
+        if ":" not in spec:
+            warnings.append(f"Invalid --sqlite specification (expected id:path): {spec}")
+            continue
+        source_id, _, raw_path = spec.partition(":")
+        clean_id = source_id.strip()
+        clean_path = raw_path.strip()
+        if not clean_id or not clean_path:
+            warnings.append(f"Invalid --sqlite specification (expected id:path): {spec}")
+            continue
+        browser_bookmarks.extend(read_sqlite_places(clean_id, Path(clean_path).expanduser(), warnings))
+
+    ext_paths = [Path(p).expanduser() for p in (args.external or [])]
+    for ext_path, source_id in assign_external_source_ids(ext_paths):
+        external_bookmarks.extend(parse_external_file(ext_path, source_id, warnings))
+
+    print_json(
+        {
+            "browserBookmarks": browser_bookmarks,
+            "externalBookmarks": external_bookmarks,
+            "warnings": warnings,
+        }
+    )
+    return 0
+
+
+def cmd_write_json(args: argparse.Namespace) -> int:
+    raw_stdin = sys.stdin.read()
+    if not raw_stdin.strip():
+        return fail_json("Empty JSON input on stdin.")
+    try:
+        parsed = json.loads(raw_stdin)
+    except json.JSONDecodeError as exc:
+        return fail_json(f"Invalid JSON input: {exc}")
+
+    dest_path = Path(args.path).expanduser()
+    try:
+        atomic_write_json(dest_path, parsed)
+    except OSError as exc:
+        return fail_json(f"Failed to write {dest_path}: {exc}")
+
+    print_json({"ok": True, "path": str(dest_path)})
+    return 0
+
+
+def cmd_launch(args: argparse.Namespace) -> int:
+    url = args.url.strip() if isinstance(args.url, str) else ""
+    if not is_safe_http_url(url):
+        return fail_json("Refusing to launch disallowed or malformed URL; only http:// and https:// are permitted.")
+
+    browser_id = (args.browser or "system").strip() or "system"
+    if browser_id == "default":
+        browser_id = resolve_default_browser_from_config(resolve_browse_config_dir(args.config_dir))
+
+    if browser_id == "system":
+        argv = ["omarchy-launch-browser"]
+        if args.private:
+            argv.append("--private")
+        argv.append(url)
+        try:
+            subprocess.Popen(
+                argv,
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            return fail_json(f"Failed to launch system browser: {exc}")
+        print_json({"ok": True, "browser": "system", "url": url, "private": bool(args.private), "command": argv})
+        return 0
+
+    openers = {item["id"]: item for item in discover_openers()}
+    opener = openers.get(browser_id)
+    if opener is None:
+        return fail_json(f"Unknown or unavailable browser opener: {browser_id}")
+
+    exec_cmd = opener["exec"]
+    private_flag = opener.get("privateFlag", "")
+    browser_argv = [exec_cmd]
+    if args.private and private_flag:
+        browser_argv.append(private_flag)
+    browser_argv.append(url)
+
+    launch_argv = ["uwsm-app", "--", *browser_argv] if shutil.which("uwsm-app") else browser_argv
+    try:
+        subprocess.Popen(
+            launch_argv,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        return fail_json(f"Failed to launch {browser_id}: {exc}")
+
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("omarchy-hyprland-focus-app"):
+        bin_base = os.path.basename(exec_cmd)
+        if bin_base.endswith("-stable"):
+            bin_base = bin_base[: -len("-stable")]
+        focus_pattern = f"^{re.escape(bin_base)}.*$"
+        try:
+            subprocess.run(
+                ["omarchy-hyprland-focus-app", focus_pattern],
+                check=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    print_json({"ok": True, "browser": browser_id, "url": url, "private": bool(args.private), "command": launch_argv})
+    return 0
+
+
+def cmd_cli_list(args: argparse.Namespace) -> int:
+    config_dir = resolve_browse_config_dir(args.config_dir)
+    bookmarks_path = config_dir / "bookmarks.json"
+    bookmarks, err = load_bookmarks_file(bookmarks_path)
+    if err is not None:
+        return fail_json(err)
+    print_json({"version": SCHEMA_VERSION, "bookmarks": bookmarks})
+    return 0
+
+
+def cmd_cli_add(args: argparse.Namespace) -> int:
+    raw_tags = [t.strip() for t in (args.tags or "").split(",") if t.strip()]
+    candidate = {
+        "title": args.title,
+        "url": args.url,
+        "prompt": args.prompt or "",
+        "browser": args.browser or "default",
+        "alias": args.alias or "",
+        "tags": raw_tags,
+    }
+    entry, err = validate_global_bookmark(candidate)
+    if err is not None or entry is None:
+        return fail_json(err or "Invalid bookmark.")
+
+    config_dir = resolve_browse_config_dir(args.config_dir)
+    bookmarks_path = config_dir / "bookmarks.json"
+    bookmarks, load_err = load_bookmarks_file(bookmarks_path)
+    if load_err is not None:
+        return fail_json(load_err)
+
+    bookmarks.append(entry)
+    try:
+        atomic_write_json(bookmarks_path, {"version": SCHEMA_VERSION, "bookmarks": bookmarks})
+    except OSError as exc:
+        return fail_json(f"Failed to write {bookmarks_path}: {exc}")
+
+    print_json({"ok": True, "path": str(bookmarks_path), "bookmark": entry, "count": len(bookmarks)})
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="browse.omarchy Python stdlib helper")
+    subparsers = parser.add_subparsers(dest="subcommand", required=True)
+
+    p_discover = subparsers.add_parser("discover", help="Discover browser openers and bookmark sources")
+    p_discover.set_defaults(func=cmd_discover)
+
+    p_sync = subparsers.add_parser("sync", help="Sync SQLite browser and external bookmark files")
+    p_sync.add_argument("--sqlite", action="append", default=[], metavar="ID:PATH")
+    p_sync.add_argument("--external", action="append", default=[], metavar="PATH")
+    p_sync.set_defaults(func=cmd_sync)
+
+    p_write = subparsers.add_parser("write-json", help="Validate stdin JSON and write atomically")
+    p_write.add_argument("--path", required=True, help="Destination JSON file path")
+    p_write.set_defaults(func=cmd_write_json)
+
+    p_launch = subparsers.add_parser("launch", help="Validate http(s) URL and launch browser")
+    p_launch.add_argument("--browser", default="system", help="Opener ID or 'system'")
+    p_launch.add_argument("--private", action="store_true", help="Open in incognito/private window")
+    p_launch.add_argument("--url", required=True, help="Target http:// or https:// URL")
+    p_launch.add_argument("--config-dir", default=None, help="Optional config directory override")
+    p_launch.set_defaults(func=cmd_launch)
+
+    p_list = subparsers.add_parser("cli-list", help="List global bookmarks as JSON")
+    p_list.add_argument("--config-dir", default=None, help="Optional config directory override")
+    p_list.set_defaults(func=cmd_cli_list)
+
+    p_add = subparsers.add_parser("cli-add", help="Add a global bookmark atomically")
+    p_add.add_argument("--title", required=True)
+    p_add.add_argument("--url", required=True)
+    p_add.add_argument("--prompt", default="")
+    p_add.add_argument("--browser", default="default")
+    p_add.add_argument("--alias", default="")
+    p_add.add_argument("--tags", default="")
+    p_add.add_argument("--config-dir", default=None, help="Optional config directory override")
+    p_add.set_defaults(func=cmd_cli_add)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
