@@ -162,20 +162,22 @@ Item {
       spacing: Style.space(6)
 
       Rectangle {
+        id: inputPill
+        readonly property color pillAccent: row.selected ? Commons.Color.menu.selectedText : Commons.Color.accent
         visible: row.parameterized
         anchors.verticalCenter: parent.verticalCenter
         height: inputPillText.implicitHeight + Style.space(4)
         width: inputPillText.implicitWidth + Style.space(10)
         radius: Style.cornerRadius
-        color: Util.alpha(Commons.Color.menu.selectedText, row.selected ? 0.24 : 0.14)
+        color: Util.alpha(inputPill.pillAccent, row.selected ? 0.24 : 0.16)
         border.width: Math.max(1, Style.space(1))
-        border.color: Util.alpha(Commons.Color.menu.selectedText, 0.4)
+        border.color: Util.alpha(inputPill.pillAccent, 0.45)
 
         PlainText {
           id: inputPillText
           anchors.centerIn: parent
           text: "{input}"
-          color: Commons.Color.menu.selectedText
+          color: inputPill.pillAccent
           font.family: Style.font.family
           font.pixelSize: Style.font.caption
         }

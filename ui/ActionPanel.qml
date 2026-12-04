@@ -121,10 +121,17 @@ Rectangle {
       required property var modelData
       required property int index
 
-      readonly property bool newSection: index > 0 && String(panel.visibleActions[index - 1].section || "") !== String(modelData.section || "")
+      readonly property bool newSection: index > 0
+        && index < panel.visibleActions.length
+        && Boolean(panel.visibleActions[index - 1])
+        && Boolean(modelData)
+        && String(panel.visibleActions[index - 1].section || "") !== String(modelData.section || "")
       readonly property bool isSelected: index === panel.selectedIndex
-      readonly property bool isDisabled: modelData.enabled === false
-      readonly property bool isDestructive: Boolean(modelData.destructive)
+      readonly property bool isDisabled: Boolean(modelData && modelData.enabled === false)
+      readonly property bool isDestructive: Boolean(modelData && modelData.destructive)
+      readonly property string itemIcon: modelData && modelData.icon ? String(modelData.icon) : ""
+      readonly property string itemShortcut: modelData && modelData.shortcut ? String(modelData.shortcut) : ""
+      readonly property string itemTitle: modelData && modelData.title ? String(modelData.title) : ""
 
       width: ListView.view.width
       height: Style.space(34) + (newSection ? Style.space(9) : 0)
@@ -162,9 +169,9 @@ Rectangle {
           anchors.left: parent.left
           anchors.leftMargin: Style.space(10)
           anchors.verticalCenter: parent.verticalCenter
-          width: modelData.icon ? Style.space(18) : 0
+          width: actionDelegate.itemIcon.length > 0 ? Style.space(18) : 0
           horizontalAlignment: Text.AlignHCenter
-          text: modelData.icon || ""
+          text: actionDelegate.itemIcon
           color: actionDelegate.isDestructive
             ? Commons.Color.urgent
             : (actionDelegate.isSelected ? Commons.Color.menu.selectedText : Commons.Color.menu.text)
@@ -181,7 +188,7 @@ Rectangle {
           spacing: Style.space(3)
 
           Repeater {
-            model: modelData.shortcut ? String(modelData.shortcut).split(" ") : []
+            model: actionDelegate.itemShortcut.length > 0 ? actionDelegate.itemShortcut.split(" ") : []
 
             Rectangle {
               id: keyChip
@@ -209,11 +216,11 @@ Rectangle {
 
         PlainText {
           anchors.left: actionIcon.right
-          anchors.leftMargin: modelData.icon ? Style.space(8) : 0
+          anchors.leftMargin: actionDelegate.itemIcon.length > 0 ? Style.space(8) : 0
           anchors.right: shortcutRow.left
           anchors.rightMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
-          text: modelData.title || ""
+          text: actionDelegate.itemTitle
           color: actionDelegate.isDestructive
             ? Commons.Color.urgent
             : (actionDelegate.isSelected ? Commons.Color.menu.selectedText : Commons.Color.menu.text)
