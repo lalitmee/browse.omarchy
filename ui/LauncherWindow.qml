@@ -33,7 +33,30 @@ PanelWindow {
         return screens[i]
       }
     }
-    return window.pinnedScreen || (screens.length ? screens[0] : null)
+    var pinnedValid = window.pinnedScreen && screens.indexOf(window.pinnedScreen) >= 0
+    return (pinnedValid ? window.pinnedScreen : null) || (screens.length ? screens[0] : null)
+  }
+
+  Connections {
+    target: Quickshell
+    function onScreensChanged() {
+      var pinnedMissing = !!window.pinnedScreen && Quickshell.screens.indexOf(window.pinnedScreen) < 0
+      if (!window.shown && window.mapped && (!window.pinnedScreen || pinnedMissing)) {
+        window.mapped = false
+        window.pinnedScreen = null
+      } else if (window.shown && pinnedMissing) {
+        window.mapped = false
+        window.pinnedScreen = null
+        Qt.callLater(function() {
+          if (window.shown) {
+            window.pinnedScreen = window.focusedScreen()
+            window.mapped = true
+          }
+        })
+      } else if (pinnedMissing) {
+        window.pinnedScreen = null
+      }
+    }
   }
 
   readonly property var targetMonitor: {
@@ -305,10 +328,7 @@ PanelWindow {
       } else if (window.activeView === "settings") {
         settingsView.focusDefault()
       } else if (window.activeView === "onboarding") {
-        onboardingView.open(
-          window.sync ? window.sync.openers : [],
-          window.sync ? window.sync.bookmarkSources : []
-        )
+        onboardingView.focusDefault()
       }
     })
   }
@@ -382,16 +402,6 @@ PanelWindow {
     target: window.sync
     function onBrowserBookmarksChanged() { window.rebuildEntries(true) }
     function onExternalBookmarksChanged() { window.rebuildEntries(true) }
-    function onOpenersChanged() {
-      if (window.activeView === "onboarding") {
-        onboardingView.openers = window.sync.openers
-      }
-    }
-    function onBookmarkSourcesChanged() {
-      if (window.activeView === "onboarding") {
-        onboardingView.bookmarkSources = window.sync.bookmarkSources
-      }
-    }
     function onLaunchBlocked(_url, reason) {
       window.showNotice(reason || strings.t("notice.invalidUrl", "Blocked invalid or unsupported URL scheme"), true)
     }
@@ -1760,9 +1770,6 @@ PanelWindow {
       onCompleted: function(result) {
         if (window.store) {
           window.store.completeOnboarding(result)
-        }
-        if (window.sync) {
-          window.sync.refreshSync()
         }
         var next = ViewState.onShow(window.viewState, {
           needsOnboarding: false,

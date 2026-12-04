@@ -75,7 +75,7 @@ Rectangle {
       panel.filter = Util.editedFilter(event, panel.filter)
       return true
     }
-    if (!ctrl && !alt && !meta && event.text && event.text.length > 0 && event.text.charCodeAt(0) >= 32) {
+    if (!ctrl && !alt && !meta && event.text && event.text.length > 0 && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127) {
       panel.filter += event.text
       return true
     }

@@ -71,6 +71,11 @@ FocusScope {
     view.selectedSyncBrowsers = nextMap
   }
 
+  function focusDefault() {
+    bodyFlick.contentY = 0
+    defaultBrowserGroup.forceActiveFocus()
+  }
+
   function open(openersArg, bookmarkSourcesArg) {
     var rawOpeners = openersArg !== undefined ? openersArg : view.openers
     var rawSources = bookmarkSourcesArg !== undefined ? bookmarkSourcesArg : view.bookmarkSources
@@ -91,8 +96,7 @@ FocusScope {
 
     view._applySources(rawSources, false)
     view.includeStarters = true
-    bodyFlick.contentY = 0
-    defaultBrowserGroup.forceActiveFocus()
+    view.focusDefault()
   }
 
   onOpenersChanged: {

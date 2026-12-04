@@ -361,13 +361,6 @@ FocusScope {
         view.toggleDeduplicateUrls()
         return true
       }
-      for (var j = 0; j < externalFilesRepeater.count; j++) {
-        var extRow = externalFilesRepeater.itemAt(j)
-        if (extRow && extRow.activeFocus) {
-          view.removeExternalFile(j)
-          return true
-        }
-      }
       if (addExternalBtn.activeFocus) {
         view.addExternalFile()
         return true
