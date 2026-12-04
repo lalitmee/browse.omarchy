@@ -1,2 +1,162 @@
 # browse.omarchy
-Global bookmark manager and parameterized web search launcher for Omarchy.
+
+Global bookmark manager and parameterized web search launcher for Omarchy (`lalitmee.browse`).
+
+`browse.omarchy` summons an instant, keyboard-first floating overlay inside `omarchy-shell` (`WlrLayershell.namespace: "omarchy-menu"`) with native Omarchy theme colors, fonts, borders, glassy transparency, reduced motion, and translation catalog support.
+
+## Features
+
+- **Unified bookmark & quicklink search:** Fuzzy + alias + frecency ranking across:
+  - Global bookmarks & `{input}` / `%s` search templates (`~/.config/omarchy/browse/bookmarks.json`)
+  - Live-synced bookmarks from installed browsers (`Brave`, `Vivaldi`, `Google Chrome`, `Chromium`, `Firefox`, `Zen`)
+  - External `browse.nvim` bookmark files (`.json`, `.yaml`, `.toml`, `.txt`)
+- **Omnibox inline `{input}` prompt:** Activating a parameterized bookmark morphs the top search bar into a query prompt with live URL-encoded preview (`encodeURIComponent`), target browser indicator, and private/incognito launch (`⇧↵`).
+- **Inline bookmark management:** Create (`^N`), edit or pin browser copies (`^E`), delete with confirmation (`^X`), copy URLs (`^Y`), open raw JSON in `omarchy-launch-editor` (`^O`), and configure sync sources (`^,`).
+- **First-run onboarding:** Automatically prompts on first launch to choose your default browser, select detected browser bookmark sources, and optionally seed 30 starter templates (web/dev search, Gmail search operators, and Omarchy links).
+
+## Installation
+
+Install and enable the plugin using the Omarchy CLI:
+
+```bash
+omarchy plugin add https://github.com/lalitmee/browse.omarchy --enable
+```
+
+### Hyprland Keybinding
+
+Add a binding in `~/.config/hypr/bindings.lua`:
+
+```lua
+o.bind("SUPER + B", "Browse Bookmarks", hl.dsp.global("browse:toggle"))
+```
+
+Reload Hyprland config (or summon directly with `omarchy-shell browse toggle` / `bin/browse`).
+
+## Keyboard Shortcuts
+
+### Search View
+
+| Shortcut | Action |
+|---|---|
+| `↑` / `↓` or `^P` / `^J` | Move selection (`PgUp` / `PgDn` to jump) |
+| `↵` | Open URL or enter `{input}` prompt |
+| `⇧↵` | Open URL or enter `{input}` prompt in Incognito/Private |
+| `⇥` (`Tab`) | Enter `{input}` prompt on selected parameterized entry |
+| `Alt+1` .. `Alt+9` | Quick-open or prompt the Nth visible result |
+| `^S` | Cycle source filter (`All` → `Global` → enabled browsers) |
+| `^B` | Cycle target browser for the current session (resets on next open) |
+| `^K` | Toggle contextual Action Panel |
+| `^N` | Create a new global bookmark |
+| `^E` | Edit selected global bookmark (or pin copy of browser/external bookmark) |
+| `^X` | Delete selected global bookmark (inline confirmation) |
+| `^Y` | Copy selected URL / template via `wl-copy` |
+| `^O` | Hide overlay and open `bookmarks.json` in `omarchy-launch-editor` |
+| `^,` | Open Settings |
+| `^R` | Refresh browser & external bookmark sync |
+| `^U` | Clear search query |
+| `Esc` | Unwind active overlay (`ActionPanel` → `ConfirmBar` → `Search` → `Hide`) |
+
+### `{input}` Prompt Mode
+
+| Shortcut | Action |
+|---|---|
+| `↵` / `⇧↵` | URL-encode non-empty query and launch (or launch private/incognito) |
+| `^B` | Switch target browser mid-prompt |
+| `^Y` | Copy expanded URL (or template if empty) via `wl-copy` |
+| `^O` | Hide overlay and open `bookmarks.json` in `omarchy-launch-editor` |
+| `^U` | Clear prompt input |
+| `Esc` | Return to Search View |
+
+### Forms, Onboarding & Settings
+
+| Shortcut | Action |
+|---|---|
+| `Tab` / `⇧Tab` | Move between controls |
+| `^↵` | Save bookmark (`QuicklinkForm`) or finish setup (`Onboarding`) |
+| `^O` | Hide overlay and open `bookmarks.json` (in Form) or `config.json` (in Settings) |
+| `^R` | Refresh browser sync (in Settings) |
+| `Esc` | Cancel / go back (or skip startup onboarding) |
+
+## CLI & IPC
+
+The bundled `bin/browse` script wraps both shell IPC and non-GUI helper actions:
+
+```bash
+# Overlay IPC (via omarchy-shell)
+bin/browse                  # Toggle overlay
+bin/browse toggle           # Toggle overlay
+bin/browse show             # Show overlay
+bin/browse hide             # Hide overlay
+bin/browse search "github"  # Open pre-filled with query
+bin/browse settings         # Open Settings view
+bin/browse reload           # Reload files and refresh sync
+
+# Terminal bookmark commands
+bin/browse add "Omarchy Docs" "https://omarchy.org/manual/"
+bin/browse add "GitHub Code" "https://github.com/search?q={input}&type=code" "Code keywords" --alias ghc --tags dev,search
+bin/browse list             # Print global bookmarks JSON
+bin/browse edit             # Open bookmarks.json in omarchy-launch-editor
+```
+
+IPC target `browse` also exposes `toggle()`, `show()`, `hide()`, `search(query)`, `openSettings()`, `reload()`, and `ping()` via `omarchy-shell browse <method>`.
+
+## Configuration & Storage
+
+All files follow XDG directories (legacy `~/.config/browse/` is never read or modified):
+
+- **Config:** `${XDG_CONFIG_HOME:-~/.config}/omarchy/browse/config.json`
+- **Global Bookmarks:** `${XDG_CONFIG_HOME:-~/.config}/omarchy/browse/bookmarks.json`
+- **Frecency State:** `${XDG_STATE_HOME:-~/.local/state}/omarchy/browse/state.json`
+
+### `config.json`
+
+```json
+{
+  "version": 1,
+  "onboardingCompleted": true,
+  "defaultBrowser": "system",
+  "syncBrowsers": {
+    "brave": false,
+    "vivaldi": false,
+    "google-chrome": false,
+    "chromium": false,
+    "firefox": false,
+    "zen": false
+  },
+  "deduplicateUrls": true,
+  "externalBookmarkFiles": [],
+  "maxResults": 100
+}
+```
+
+- `defaultBrowser`: `"system"` delegates to `omarchy-launch-browser`, or specify an installed browser ID (e.g., `"brave"`, `"firefox"`, `"vivaldi"`). Launch precedence: session `^B` override > bookmark `browser` > `config.defaultBrowser`.
+- `deduplicateUrls`: When `true`, duplicate URLs resolve with priority `Global > External > Synced Browsers`.
+
+### `bookmarks.json`
+
+```json
+{
+  "version": 1,
+  "bookmarks": [
+    {
+      "title": "Gmail: From sender",
+      "url": "https://mail.google.com/mail/u/0/#search/from%3A{input}",
+      "prompt": "Sender email address or domain",
+      "browser": "default",
+      "alias": "gf",
+      "tags": ["mail", "search"]
+    }
+  ]
+}
+```
+
+- Only `http://` and `https://` URLs are accepted for bookmarks, launching, and clipboard copy.
+- Both `{input}` and `%s` placeholders are supported and URL-encoded via `encodeURIComponent` when launching.
+
+## Testing
+
+Run the full validation and test suite:
+
+```bash
+bash tests/run_all.sh
+```
