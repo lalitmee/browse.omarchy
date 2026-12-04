@@ -99,6 +99,49 @@ def install_native_hosts(extension_ids: list[str]) -> dict[str, Any]:
     }
 
 
+def detect_parent_browser() -> tuple[str, str] | None:
+    """Identify the spawning browser from /proc parent process cmdline/comm."""
+    pid = os.getppid()
+    for _ in range(4):
+        if pid <= 1:
+            break
+        parts: list[str] = []
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as fh:
+                parts.append(fh.read().replace(b"\x00", b" ").decode("utf-8", errors="replace").lower())
+        except OSError:
+            pass
+        try:
+            with open(f"/proc/{pid}/comm", "r", encoding="utf-8", errors="replace") as fh:
+                parts.append(fh.read().strip().lower())
+        except OSError:
+            pass
+        hay = " ".join(parts)
+        if "vivaldi" in hay:
+            return ("vivaldi", "Vivaldi")
+        if "brave" in hay:
+            return ("brave", "Brave")
+        if "helium" in hay:
+            return ("helium", "Helium")
+        if "google-chrome" in hay or "/chrome" in hay:
+            return ("chrome", "Google Chrome")
+        if "chromium" in hay:
+            return ("chromium", "Chromium")
+        try:
+            with open(f"/proc/{pid}/stat", "r", encoding="utf-8", errors="replace") as fh:
+                stat_text = fh.read()
+            rparen = stat_text.rfind(")")
+            if rparen >= 0:
+                fields = stat_text[rparen + 2 :].split()
+                if len(fields) >= 2 and fields[1].isdigit():
+                    pid = int(fields[1])
+                    continue
+        except OSError:
+            pass
+        break
+    return None
+
+
 def run_native_host() -> int:
     runtime_dir = get_tabs_runtime_dir()
     pid = os.getpid()
@@ -164,17 +207,21 @@ def run_native_host() -> int:
     sock_thread = threading.Thread(target=socket_loop, daemon=True)
     sock_thread.start()
 
+    parent_browser = detect_parent_browser()
+
     try:
         while not stop_event.is_set():
             msg = read_native_message(sys.stdin.buffer)
             if msg is None:
                 break
             if isinstance(msg, dict) and msg.get("type") == "tabs_snapshot":
+                browser_id = parent_browser[0] if parent_browser else str(msg.get("browserId") or "browser")
+                browser_name = parent_browser[1] if parent_browser else str(msg.get("browserName") or "Browser")
                 snapshot = {
                     "pid": pid,
                     "socketPath": str(sock_path),
-                    "browserId": str(msg.get("browserId") or "browser"),
-                    "browserName": str(msg.get("browserName") or "Browser"),
+                    "browserId": browser_id,
+                    "browserName": browser_name,
                     "updatedAt": int(time.time() * 1000),
                     "tabs": msg.get("tabs") if isinstance(msg.get("tabs"), list) else [],
                 }
