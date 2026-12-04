@@ -26,6 +26,16 @@ Item {
   property var externalBookmarks: []
   readonly property bool syncing: _discoverRunning || _syncRunning
   property var warnings: []
+  property bool suggesting: false
+  property var suggestResults: []
+  property string suggestProvider: ""
+  property string suggestError: ""
+
+  property int _suggestSeq: 0
+  property int _inFlightSuggestSeq: 0
+  property bool _suggestRunning: false
+  property bool _suggestExitedHandled: false
+  property var _pendingSuggest: null
 
   property var _enabledChromiumSources: []
   property var _sqliteBookmarks: []
@@ -245,6 +255,97 @@ Item {
         sync._finishSync(-1)
       }
     }
+  }
+
+  Process {
+    id: suggestProcess
+    running: false
+    stdout: StdioCollector { id: suggestOut; waitForEnd: true }
+    stderr: StdioCollector { id: suggestErr; waitForEnd: true }
+
+    onExited: function(exitCode) {
+      sync._finishSuggest(exitCode)
+    }
+
+    onRunningChanged: {
+      if (!running && sync._suggestRunning && !sync._suggestExitedHandled) {
+        sync._finishSuggest(-1)
+      }
+    }
+  }
+
+  function _finishSuggest(exitCode) {
+    if (sync._suggestExitedHandled) return
+    sync._suggestExitedHandled = true
+    sync._suggestRunning = false
+
+    var seq = sync._inFlightSuggestSeq
+    var pending = sync._pendingSuggest
+    sync._pendingSuggest = null
+
+    if (seq === sync._suggestSeq) {
+      sync.suggesting = false
+      var rawStdout = String(suggestOut.text || "").trim()
+      if (exitCode === 0 && rawStdout !== "") {
+        try {
+          var parsed = JSON.parse(rawStdout)
+          sync.suggestProvider = (parsed && typeof parsed.provider === "string") ? parsed.provider : ""
+          sync.suggestResults = (parsed && Array.isArray(parsed.items)) ? parsed.items : []
+          sync.suggestError = (parsed && typeof parsed.error === "string") ? parsed.error : ""
+        } catch (e) {
+          sync.suggestResults = []
+          sync.suggestError = "Failed to parse suggest output"
+        }
+      } else {
+        sync.suggestResults = []
+      }
+    }
+
+    if (pending) {
+      sync._startSuggest(pending.seq, pending.url, pending.query)
+    }
+  }
+
+  function _startSuggest(seq, templateUrl, query) {
+    if (seq !== sync._suggestSeq) return
+    sync._inFlightSuggestSeq = seq
+    sync._suggestExitedHandled = false
+    sync._suggestRunning = true
+    sync.suggesting = true
+    suggestProcess.command = [
+      "python3",
+      sync.helperPath,
+      "suggest",
+      "--url=" + String(templateUrl || ""),
+      "--query=" + String(query || "")
+    ]
+    suggestProcess.running = true
+  }
+
+  function clearSuggestions() {
+    sync._suggestSeq += 1
+    sync._pendingSuggest = null
+    sync.suggesting = false
+    sync.suggestResults = []
+    sync.suggestProvider = ""
+    sync.suggestError = ""
+  }
+
+  function suggest(templateUrl, query) {
+    var cleanUrl = String(templateUrl || "").trim()
+    var cleanQuery = String(query || "").trim()
+    if (cleanUrl === "" || cleanQuery.length < 2) {
+      sync.clearSuggestions()
+      return
+    }
+    sync._suggestSeq += 1
+    var seq = sync._suggestSeq
+    if (sync._suggestRunning) {
+      sync._pendingSuggest = { seq: seq, url: cleanUrl, query: cleanQuery }
+      sync.suggesting = true
+      return
+    }
+    sync._startSuggest(seq, cleanUrl, cleanQuery)
   }
 
   function _finishDiscover(exitCode) {

@@ -76,6 +76,8 @@
   "settings.defaultBrowser": "Default Browser",
   "settings.syncBrowsers": "Synced Browser Bookmarks",
   "settings.deduplicateUrls": "Deduplicate Identical URLs",
+  "settings.windowSize": "Window Size",
+  "settings.liveSuggestions": "Live {input} Suggestions",
   "settings.externalFiles": "External Bookmark Files",
   "settings.externalFilesEmpty": "No external files configured.",
   "settings.addExternalFile": "Add File Path…",

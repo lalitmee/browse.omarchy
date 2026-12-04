@@ -157,6 +157,40 @@ FocusScope {
     view._commitConfig(nextCfg)
   }
 
+  readonly property var windowSizeOptions: [
+    { id: "compact", label: "Compact (760\u00d7520)" },
+    { id: "standard", label: "Standard (920\u00d7620)" },
+    { id: "large", label: "Large (1080\u00d7720)" }
+  ]
+
+  function setWindowSize(sizeId) {
+    var sz = String(sizeId || "").trim().toLowerCase()
+    if (sz !== "compact" && sz !== "standard" && sz !== "large") return
+    var nextCfg = view._cloneConfig()
+    nextCfg.windowSize = sz
+    view._commitConfig(nextCfg)
+  }
+
+  function stepWindowSize(delta) {
+    var opts = view.windowSizeOptions
+    var current = String(view.currentConfig.windowSize || "standard")
+    var idx = 1
+    for (var i = 0; i < opts.length; i++) {
+      if (opts[i].id === current) {
+        idx = i
+        break
+      }
+    }
+    var nextIdx = (idx + delta + opts.length) % opts.length
+    view.setWindowSize(opts[nextIdx].id)
+  }
+
+  function toggleLiveSuggestions() {
+    var nextCfg = view._cloneConfig()
+    nextCfg.liveInputSuggestions = !(nextCfg.liveInputSuggestions !== false)
+    view._commitConfig(nextCfg)
+  }
+
   function addExternalFile() {
     var trimmed = String(externalPathInput.text || "").trim()
     if (trimmed === "") {
@@ -246,7 +280,7 @@ FocusScope {
         list.push(syncItem)
       }
     }
-    list.push(dedupeRow)
+    list.push(dedupeRow, liveSuggestRow, windowSizeGroup)
     for (var j = 0; j < externalFilesRepeater.count; j++) {
       var extItem = externalFilesRepeater.itemAt(j)
       if (extItem && extItem.visible && extItem.enabled) {
@@ -315,6 +349,20 @@ FocusScope {
       }
     }
 
+    if (windowSizeGroup.activeFocus && !ctrl && !alt && !meta) {
+      if (key === Qt.Key_Left || key === Qt.Key_Up) {
+        view.stepWindowSize(-1)
+        return true
+      }
+      if (key === Qt.Key_Right || key === Qt.Key_Down || key === Qt.Key_Space) {
+        view.stepWindowSize(1)
+        return true
+      }
+      if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+        return view.moveFocus(1)
+      }
+    }
+
     if (externalPathInput.activeFocus && !ctrl && !alt && !meta && (key === Qt.Key_Return || key === Qt.Key_Enter)) {
       view.addExternalFile()
       return true
@@ -327,7 +375,7 @@ FocusScope {
           return view.moveFocus(key === Qt.Key_Up ? -1 : 1)
         }
       }
-      if (dedupeRow.activeFocus) {
+      if (dedupeRow.activeFocus || liveSuggestRow.activeFocus) {
         return view.moveFocus(key === Qt.Key_Up ? -1 : 1)
       }
       for (var e = 0; e < externalFilesRepeater.count; e++) {
@@ -359,6 +407,10 @@ FocusScope {
       }
       if (dedupeRow.activeFocus) {
         view.toggleDeduplicateUrls()
+        return true
+      }
+      if (liveSuggestRow.activeFocus) {
+        view.toggleLiveSuggestions()
         return true
       }
       if (addExternalBtn.activeFocus) {
@@ -871,6 +923,183 @@ FocusScope {
             onClicked: {
               view.toggleDeduplicateUrls()
               dedupeRow.forceActiveFocus()
+            }
+          }
+        }
+
+        // Live {input} Suggestions
+        Rectangle {
+          id: liveSuggestRow
+          readonly property bool isEnabled: view.currentConfig.liveInputSuggestions !== false
+          width: parent.width
+          height: Math.max(Style.space(38), liveSuggestLabel.implicitHeight + Style.space(14))
+          radius: Style.cornerRadius
+          activeFocusOnTab: true
+          color: liveSuggestRow.activeFocus
+            ? Util.alpha(Commons.Color.menu.text, 0.09)
+            : (liveSuggestMouse.containsMouse ? Util.alpha(Commons.Color.menu.text, 0.06) : Util.alpha(Commons.Color.menu.text, 0.03))
+          border.width: Math.max(1, Style.space(1))
+          border.color: liveSuggestRow.activeFocus
+            ? Commons.Color.accent
+            : Util.alpha(Commons.Color.menu.text, 0.16)
+
+          Behavior on color {
+            ColorAnimation {
+              duration: Style.duration(80)
+              easing.type: Easing.OutCubic
+            }
+          }
+
+          onActiveFocusChanged: if (activeFocus) view.ensureVisible(liveSuggestRow)
+
+          PlainText {
+            id: liveSuggestLabel
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(12)
+            anchors.right: liveSuggestTrack.left
+            anchors.rightMargin: Style.space(10)
+            anchors.verticalCenter: parent.verticalCenter
+            text: view.tr("settings.liveSuggestions", "Live {input} Suggestions")
+            color: Commons.Color.menu.text
+            font.family: Style.font.menuFamily
+            font.pixelSize: Style.font.body
+          }
+
+          Rectangle {
+            id: liveSuggestTrack
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(12)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(34)
+            height: Style.space(18)
+            radius: Style.cornerRadius > 0 ? height / 2 : 0
+            color: liveSuggestRow.isEnabled
+              ? Util.alpha(Commons.Color.accent, 0.28)
+              : Util.alpha(Commons.Color.menu.text, 0.08)
+            border.width: Math.max(1, Style.space(1))
+            border.color: liveSuggestRow.isEnabled
+              ? Commons.Color.accent
+              : Util.alpha(Commons.Color.menu.text, 0.3)
+
+            Behavior on color {
+              ColorAnimation {
+                duration: Style.duration(110)
+                easing.type: Easing.OutCubic
+              }
+            }
+
+            Rectangle {
+              width: Style.space(12)
+              height: Style.space(12)
+              radius: Style.cornerRadius > 0 ? height / 2 : 0
+              anchors.verticalCenter: parent.verticalCenter
+              x: liveSuggestRow.isEnabled
+                ? (liveSuggestTrack.width - width - Style.space(3))
+                : Style.space(3)
+              color: liveSuggestRow.isEnabled
+                ? Commons.Color.accent
+                : Util.alpha(Commons.Color.menu.text, 0.65)
+
+              Behavior on x {
+                NumberAnimation {
+                  duration: Style.duration(110)
+                  easing.type: Easing.OutCubic
+                }
+              }
+            }
+          }
+
+          MouseArea {
+            id: liveSuggestMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              view.toggleLiveSuggestions()
+              liveSuggestRow.forceActiveFocus()
+            }
+          }
+        }
+
+        // Window Size
+        Column {
+          width: parent.width
+          spacing: Style.space(7)
+
+          PlainText {
+            width: parent.width
+            text: view.tr("settings.windowSize", "Window Size")
+            color: Commons.Color.menu.text
+            opacity: 0.88
+            font.family: Style.font.menuFamily
+            font.pixelSize: Style.font.caption
+            font.weight: Font.DemiBold
+          }
+
+          FocusScope {
+            id: windowSizeGroup
+            width: parent.width
+            implicitHeight: windowSizeFlow.implicitHeight
+            height: implicitHeight
+            activeFocusOnTab: true
+            onActiveFocusChanged: if (activeFocus) view.ensureVisible(windowSizeGroup)
+
+            Flow {
+              id: windowSizeFlow
+              width: parent.width
+              spacing: Style.space(6)
+
+              Repeater {
+                model: view.windowSizeOptions
+                delegate: Rectangle {
+                  id: wsPill
+                  required property var modelData
+                  readonly property string sizeId: modelData && modelData.id ? String(modelData.id) : "standard"
+                  readonly property string sizeLabel: modelData && modelData.label ? String(modelData.label) : sizeId
+                  readonly property bool isSelected: String(view.currentConfig.windowSize || "standard") === sizeId
+
+                  width: Math.min(wsPillText.implicitWidth + Style.space(20), windowSizeFlow.width)
+                  height: Style.space(28)
+                  radius: Style.cornerRadius
+                  color: isSelected
+                    ? Commons.Color.menu.selectedBackground
+                    : (wsMouse.containsMouse ? Util.alpha(Commons.Color.menu.text, 0.08) : Util.alpha(Commons.Color.menu.text, 0.04))
+                  border.width: Math.max(1, Style.space(1))
+                  border.color: windowSizeGroup.activeFocus && isSelected
+                    ? Commons.Color.accent
+                    : (isSelected ? Commons.Color.menu.selectedText : Util.alpha(Commons.Color.menu.text, 0.16))
+
+                  Behavior on color {
+                    ColorAnimation {
+                      duration: Style.duration(80)
+                      easing.type: Easing.OutCubic
+                    }
+                  }
+
+                  PlainText {
+                    id: wsPillText
+                    anchors.centerIn: parent
+                    width: parent.width - Style.space(12)
+                    horizontalAlignment: Text.AlignHCenter
+                    text: wsPill.sizeLabel
+                    color: wsPill.isSelected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
+                    font.family: Style.font.menuFamily
+                    font.pixelSize: Style.font.caption
+                    font.weight: wsPill.isSelected ? Font.DemiBold : Font.Normal
+                  }
+
+                  MouseArea {
+                    id: wsMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                      view.setWindowSize(wsPill.sizeId)
+                      windowSizeGroup.forceActiveFocus()
+                    }
+                  }
+                }
+              }
             }
           }
         }

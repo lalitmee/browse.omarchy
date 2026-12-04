@@ -107,6 +107,13 @@ test("Schema.normalizeConfig supplies Spec 5.5 defaults and preserves valid over
   const invalid = Schema.normalizeConfig(null);
   assert.equal(invalid.defaultBrowser, "system");
   assert.equal(invalid.maxResults, 100);
+  assert.equal(invalid.windowSize, "standard");
+  assert.equal(invalid.liveInputSuggestions, true);
+
+  const sized = Schema.normalizeConfig({ windowSize: "large", liveInputSuggestions: false });
+  assert.equal(sized.windowSize, "large");
+  assert.equal(sized.liveInputSuggestions, false);
+  assert.equal(Schema.normalizeConfig({ windowSize: "huge" }).windowSize, "standard");
 });
 
 test("Schema.validateBookmarkInput validates required fields, URL safety, and prompt defaults", () => {
@@ -176,14 +183,17 @@ test("Schema.normalizeBookmarks filters invalid entries and accepts defaults/boo
   assert.equal(starterNorm.bookmarks.length, 30);
 });
 
-test("Schema.normalizeState normalizes frecency entries safely", () => {
-  assert.deepEqual(Schema.normalizeState(null), { version: 1, frecency: {} });
+test("Schema.normalizeState normalizes frecency entries and promptHistory safely", () => {
+  assert.deepEqual(Schema.normalizeState(null), { version: 1, frecency: {}, promptHistory: {} });
 
   const state = Schema.normalizeState({
     frecency: {
       "https://omarchy.org/": { count: 4.8, lastUsed: 1700000000000 },
       "https://bad.example/": { count: -2, lastUsed: "nope" },
       "": { count: 1, lastUsed: 100 }
+    },
+    promptHistory: {
+      "https://github.com/search?q={input}&type=repositories": [" dotfiles ", "omarchy", "dotfiles", "", 42]
     }
   });
   assert.equal(state.version, 1);
@@ -196,9 +206,10 @@ test("Schema.normalizeState normalizes frecency entries safely", () => {
     lastUsed: 0
   });
   assert.equal(state.frecency[""], undefined);
+  assert.deepEqual(state.promptHistory["https://github.com/search?q={input}&type=repositories"], ["dotfiles", "omarchy"]);
 });
 
-test("Frecency.recordLaunch increments count, updates lastUsed, and does not mutate input state", () => {
+test("Frecency.recordLaunch increments count, updates lastUsed, records promptHistory, and does not mutate input state", () => {
   const initial = Schema.normalizeState({});
   const t1 = 1796411200000;
   const t2 = t1 + 60000;
@@ -210,6 +221,11 @@ test("Frecency.recordLaunch increments count, updates lastUsed, and does not mut
   const s2 = Frecency.recordLaunch(s1, "https://omarchy.org/", t2);
   assert.deepEqual(s1.frecency["https://omarchy.org/"], { count: 1, lastUsed: t1 });
   assert.deepEqual(s2.frecency["https://omarchy.org/"], { count: 2, lastUsed: t2 });
+
+  const s3 = Frecency.recordLaunch(s2, "https://github.com/search?q={input}", t2, "lalitmee/dotfiles");
+  const s4 = Frecency.recordLaunch(s3, "https://github.com/search?q={input}", t2 + 1000, "omarchy");
+  const s5 = Frecency.recordLaunch(s4, "https://github.com/search?q={input}", t2 + 2000, "lalitmee/dotfiles");
+  assert.deepEqual(s5.promptHistory["https://github.com/search?q={input}"], ["lalitmee/dotfiles", "omarchy"]);
 });
 
 test("Frecency.score ranks recent and frequent items higher than stale or unvisited items", () => {

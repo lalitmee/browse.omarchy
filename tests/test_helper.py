@@ -612,6 +612,86 @@ class BrowseHelperTests(unittest.TestCase):
             self.assertEqual(payload["externalBookmarks"], [])
             self.assertGreaterEqual(len(payload["warnings"]), 3)
 
+    def test_suggest_providers_cache_and_safety(self) -> None:
+        import importlib.util
+        import io
+        from unittest.mock import patch
+
+        spec = importlib.util.spec_from_file_location("browse_helper", str(HELPER_PATH))
+        mod = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        spec.loader.exec_module(mod)
+
+        class FakeResp:
+            def __init__(self, body: bytes) -> None:
+                self._buf = io.BytesIO(body)
+
+            def read(self, n: int = -1) -> bytes:
+                return self._buf.read(n)
+
+            def __enter__(self) -> "FakeResp":
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                return None
+
+        def run_suggest(url: str, query: str, cache_dir: Path) -> dict:
+            buf = io.StringIO()
+            with patch("sys.stdout", buf):
+                rc = mod.main(["suggest", f"--url={url}", f"--query={query}", f"--cache-dir={cache_dir}"])
+            self.assertEqual(rc, 0)
+            return json.loads(buf.getvalue())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp) / "cache"
+
+            # 1. GitHub repos (also filters unsafe URLs)
+            gh_payload = json.dumps({
+                "items": [
+                    {"full_name": "lalitmee/dotfiles", "html_url": "https://github.com/lalitmee/dotfiles", "stargazers_count": 42, "description": "My dotfiles"},
+                    {"full_name": "bad/repo", "html_url": "javascript:alert(1)", "stargazers_count": 1},
+                ]
+            }).encode("utf-8")
+            with patch.object(mod.urllib.request, "urlopen", return_value=FakeResp(gh_payload)):
+                res = run_suggest("https://github.com/search?q={input}&type=repositories", "lalitmee", cache_dir)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["provider"], "github-repos")
+            self.assertEqual(len(res["items"]), 1)
+            self.assertEqual(res["items"][0]["title"], "lalitmee/dotfiles")
+            self.assertEqual(res["items"][0]["badge"], "★ 42")
+
+            # 2. Google autocomplete
+            goog_payload = json.dumps(["omarchy", ["omarchy linux", "omarchy plugins"]]).encode("utf-8")
+            with patch.object(mod.urllib.request, "urlopen", return_value=FakeResp(goog_payload)):
+                res = run_suggest("https://www.google.com/search?q={input}", "omarchy", cache_dir)
+            self.assertEqual(res["provider"], "google")
+            self.assertEqual(res["items"][0]["title"], "omarchy linux")
+            self.assertEqual(res["items"][0]["url"], "https://www.google.com/search?q=omarchy%20linux")
+
+            # 3. Omarchy plugins catalog fetches once then reads cache
+            cat_payload = json.dumps({
+                "plugins": [
+                    {"id": "typecraft.omacast", "name": "omacast", "author": "typecraft", "description": "Launcher", "repositoryUrl": "https://github.com/typecraft/omacast"},
+                    {"id": "lalitmee.browse", "name": "browse.omarchy", "author": "lalitmee", "description": "Bookmarks", "repositoryUrl": "https://github.com/lalitmee/browse.omarchy"},
+                ]
+            }).encode("utf-8")
+            with patch.object(mod.urllib.request, "urlopen", return_value=FakeResp(cat_payload)) as mock_open:
+                res1 = run_suggest("https://plugins.omarchy.org/?q={input}#catalog", "browse", cache_dir)
+                self.assertEqual(mock_open.call_count, 1)
+            self.assertEqual(len(res1["items"]), 1)
+            self.assertEqual(res1["items"][0]["title"], "browse.omarchy")
+
+            with patch.object(mod.urllib.request, "urlopen", side_effect=RuntimeError("should use cache")):
+                res2 = run_suggest("https://plugins.omarchy.org/?q={input}#catalog", "omacast", cache_dir)
+            self.assertEqual(len(res2["items"]), 1)
+            self.assertEqual(res2["items"][0]["title"], "omacast")
+
+            # 4. Network error degrades cleanly with ok=False and exit 0
+            with patch.object(mod.urllib.request, "urlopen", side_effect=OSError("offline")):
+                res_err = run_suggest("https://www.npmjs.com/search?q={input}", "vite", cache_dir)
+            self.assertFalse(res_err["ok"])
+            self.assertEqual(res_err["items"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

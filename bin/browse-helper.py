@@ -18,8 +18,11 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
+import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -1181,6 +1184,333 @@ def cmd_cli_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def _default_cache_dir() -> Path:
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(xdg) if xdg else Path.home() / ".cache"
+    return base / "omarchy" / "browse"
+
+
+SUGGEST_TIMEOUT_SEC = 4.0
+SUGGEST_MAX_BYTES = 512 * 1024
+CATALOG_TIMEOUT_SEC = 8.0
+CATALOG_MAX_BYTES = 24 * 1024 * 1024
+CATALOG_TTL_SEC = 6 * 3600
+SUGGEST_USER_AGENT = "browse.omarchy/0.1 (+https://github.com/lalitmee/browse.omarchy)"
+
+
+def _http_get_json(url: str, timeout: float = SUGGEST_TIMEOUT_SEC, max_bytes: int = SUGGEST_MAX_BYTES) -> Any:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": SUGGEST_USER_AGENT,
+            "Accept": "application/json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError("Response exceeded size cap")
+    return json.loads(data.decode("utf-8", errors="replace"))
+
+
+def _expand_template_for_suggest(template_url: str, query: str) -> str:
+    encoded = urllib.parse.quote(query, safe="")
+    return re.sub(r"\{input\}|%s", lambda _m: encoded, template_url)
+
+
+def _detect_suggest_provider(template_url: str) -> str:
+    try:
+        parsed = urllib.parse.urlsplit(template_url)
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").lower()
+    path = (parsed.path or "").lower()
+    qs = urllib.parse.parse_qs(parsed.query)
+
+    if host in ("www.google.com", "google.com") and path.startswith("/search"):
+        return "google"
+    if host in ("www.youtube.com", "youtube.com") and path.startswith("/results"):
+        return "youtube"
+    if host == "github.com" and path.startswith("/omacom/omarchy/issues"):
+        return "omarchy-issues"
+    if host == "github.com" and path.startswith("/search"):
+        search_type = (qs.get("type") or ["repositories"])[0].lower()
+        if search_type == "repositories":
+            return "github-repos"
+        return ""
+    if host in ("www.npmjs.com", "npmjs.com") and path.startswith("/search"):
+        return "npm"
+    if host == "crates.io" and path.startswith("/search"):
+        return "crates"
+    if host == "pypi.org" and path.startswith("/search"):
+        return "pypi"
+    if host == "plugins.omarchy.org":
+        return "omarchy-plugins"
+    return ""
+
+
+def _make_suggest_item(
+    title: str,
+    subtitle: str,
+    url: str,
+    badge: str,
+    query: str = "",
+) -> dict[str, str] | None:
+    clean_title = str(title or "").strip()
+    clean_url = str(url or "").strip()
+    if not clean_title or not is_safe_http_url(clean_url):
+        return None
+    return {
+        "title": clean_title[:180],
+        "subtitle": str(subtitle or clean_url).strip()[:220],
+        "url": clean_url,
+        "badge": str(badge or "").strip()[:32],
+        "query": str(query or "").strip()[:180],
+    }
+
+
+def _suggest_google_or_youtube(template_url: str, query: str, youtube: bool) -> list[dict[str, str]]:
+    ds = "&ds=yt" if youtube else ""
+    api_url = f"https://suggestqueries.google.com/complete/search?client=firefox{ds}&q={urllib.parse.quote(query, safe='')}"
+    payload = _http_get_json(api_url)
+    suggestions = payload[1] if isinstance(payload, list) and len(payload) > 1 and isinstance(payload[1], list) else []
+    badge = "YouTube" if youtube else "Google"
+    items: list[dict[str, str]] = []
+    for entry in suggestions[:8]:
+        if not isinstance(entry, str) or not entry.strip():
+            continue
+        q_text = entry.strip()
+        target_url = _expand_template_for_suggest(template_url, q_text)
+        item = _make_suggest_item(q_text, target_url, target_url, badge, query=q_text)
+        if item:
+            items.append(item)
+    return items
+
+
+def _suggest_github_repos(query: str) -> list[dict[str, str]]:
+    api_url = f"https://api.github.com/search/repositories?q={urllib.parse.quote(query, safe='')}&per_page=8"
+    payload = _http_get_json(api_url)
+    raw_items = payload.get("items", []) if isinstance(payload, dict) else []
+    items: list[dict[str, str]] = []
+    for repo in raw_items[:8]:
+        if not isinstance(repo, dict):
+            continue
+        full_name = str(repo.get("full_name") or "").strip()
+        html_url = str(repo.get("html_url") or "").strip()
+        stars = repo.get("stargazers_count")
+        desc = str(repo.get("description") or "").strip()
+        star_str = f"★ {stars}" if isinstance(stars, int) else "GitHub"
+        item = _make_suggest_item(full_name, desc or html_url, html_url, star_str)
+        if item:
+            items.append(item)
+    return items
+
+
+def _suggest_omarchy_issues(query: str) -> list[dict[str, str]]:
+    q_expr = urllib.parse.quote(f"repo:omacom/omarchy {query}", safe="")
+    api_url = f"https://api.github.com/search/issues?q={q_expr}&per_page=8"
+    payload = _http_get_json(api_url)
+    raw_items = payload.get("items", []) if isinstance(payload, dict) else []
+    items: list[dict[str, str]] = []
+    for issue in raw_items[:8]:
+        if not isinstance(issue, dict):
+            continue
+        num = issue.get("number")
+        title = str(issue.get("title") or "").strip()
+        state = str(issue.get("state") or "open").strip()
+        html_url = str(issue.get("html_url") or "").strip()
+        display_title = f"#{num} {title}" if isinstance(num, int) else title
+        item = _make_suggest_item(display_title, html_url, html_url, state)
+        if item:
+            items.append(item)
+    return items
+
+
+def _suggest_npm(query: str) -> list[dict[str, str]]:
+    api_url = f"https://registry.npmjs.org/-/v1/search?text={urllib.parse.quote(query, safe='')}&size=8"
+    payload = _http_get_json(api_url)
+    objects = payload.get("objects", []) if isinstance(payload, dict) else []
+    items: list[dict[str, str]] = []
+    for obj in objects[:8]:
+        pkg = obj.get("package") if isinstance(obj, dict) else None
+        if not isinstance(pkg, dict):
+            continue
+        name = str(pkg.get("name") or "").strip()
+        version = str(pkg.get("version") or "").strip()
+        desc = str(pkg.get("description") or "").strip()
+        links = pkg.get("links") if isinstance(pkg.get("links"), dict) else {}
+        url = str(links.get("npm") or (f"https://www.npmjs.com/package/{name}" if name else ""))
+        badge = f"v{version}" if version else "npm"
+        item = _make_suggest_item(name, desc or url, url, badge)
+        if item:
+            items.append(item)
+    return items
+
+
+def _suggest_crates(query: str) -> list[dict[str, str]]:
+    api_url = f"https://crates.io/api/v1/crates?q={urllib.parse.quote(query, safe='')}&per_page=8"
+    payload = _http_get_json(api_url)
+    crates = payload.get("crates", []) if isinstance(payload, dict) else []
+    items: list[dict[str, str]] = []
+    for crate in crates[:8]:
+        if not isinstance(crate, dict):
+            continue
+        name = str(crate.get("name") or "").strip()
+        version = str(crate.get("max_version") or "").strip()
+        desc = str(crate.get("description") or "").strip()
+        url = f"https://crates.io/crates/{urllib.parse.quote(name, safe='')}" if name else ""
+        badge = f"v{version}" if version else "crate"
+        item = _make_suggest_item(name, desc or url, url, badge)
+        if item:
+            items.append(item)
+    return items
+
+
+def _suggest_pypi(query: str) -> list[dict[str, str]]:
+    token = query.strip()
+    if not token or any(ch.isspace() for ch in token):
+        return []
+    api_url = f"https://pypi.org/pypi/{urllib.parse.quote(token, safe='')}/json"
+    try:
+        payload = _http_get_json(api_url)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return []
+        raise
+    info = payload.get("info") if isinstance(payload, dict) else None
+    if not isinstance(info, dict):
+        return []
+    name = str(info.get("name") or token).strip()
+    version = str(info.get("version") or "").strip()
+    summary = str(info.get("summary") or "").strip()
+    url = str(info.get("package_url") or f"https://pypi.org/project/{urllib.parse.quote(name, safe='')}/")
+    badge = f"v{version}" if version else "PyPI"
+    item = _make_suggest_item(name, summary or url, url, badge)
+    return [item] if item else []
+
+
+def _load_omarchy_plugin_catalog(cache_dir: Path) -> list[dict[str, Any]]:
+    cache_path = cache_dir / "plugins-catalog.json"
+    now = time.time()
+    if cache_path.is_file():
+        try:
+            age = now - cache_path.stat().st_mtime
+            if age >= 0 and age < CATALOG_TTL_SEC:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(cached, dict) and isinstance(cached.get("plugins"), list):
+                    return cached["plugins"]
+        except Exception:
+            pass
+
+    payload = _http_get_json(
+        "https://plugins.omarchy.org/catalog.json",
+        timeout=CATALOG_TIMEOUT_SEC,
+        max_bytes=CATALOG_MAX_BYTES,
+    )
+    plugins = payload.get("plugins") if isinstance(payload, dict) else None
+    if not isinstance(plugins, list):
+        return []
+
+    compact = []
+    for p in plugins:
+        if not isinstance(p, dict):
+            continue
+        pid = str(p.get("id") or "").strip()
+        if not pid:
+            continue
+        repo = p.get("repositoryUrl") or p.get("sourceUrl") or p.get("source")
+        if not repo and isinstance(p.get("repository"), str):
+            repo = p.get("repository")
+        elif not repo and isinstance(p.get("repository"), dict):
+            repo = p.get("repository", {}).get("url")
+        compact.append({
+            "id": pid[:128],
+            "name": str(p.get("name") or pid)[:128],
+            "author": str(p.get("author") or "")[:128],
+            "description": str(p.get("description") or "")[:300],
+            "url": str(repo or f"https://plugins.omarchy.org/?q={urllib.parse.quote(pid, safe='')}#catalog")[:512],
+        })
+
+    try:
+        atomic_write_json(cache_path, {"plugins": compact})
+    except Exception:
+        pass
+    return compact
+
+
+def _suggest_omarchy_plugins(query: str, cache_dir: Path) -> list[dict[str, str]]:
+    plugins = _load_omarchy_plugin_catalog(cache_dir)
+    tokens = [tok.lower().lstrip("@") for tok in query.split() if tok.strip()]
+    if not tokens:
+        return []
+    scored: list[tuple[int, dict[str, Any]]] = []
+    for p in plugins:
+        name = str(p.get("name") or "")
+        pid = str(p.get("id") or "")
+        author = str(p.get("author") or "")
+        desc = str(p.get("description") or "")
+        hay = f"{name} {pid} {author} {desc}".lower()
+        if not all(tok in hay for tok in tokens):
+            continue
+        score = 0
+        nl = name.lower()
+        il = pid.lower()
+        if nl.startswith(tokens[0]) or il.startswith(tokens[0]):
+            score += 3
+        elif tokens[0] in nl or tokens[0] in il:
+            score += 2
+        else:
+            score += 1
+        scored.append((score, p))
+
+    scored.sort(key=lambda pair: (-pair[0], str(pair[1].get("name") or "").lower()))
+    items: list[dict[str, str]] = []
+    for _score, p in scored[:8]:
+        name = str(p.get("name") or p.get("id") or "")
+        author = str(p.get("author") or "plugin")
+        desc = str(p.get("description") or "")
+        url = str(p.get("url") or "")
+        item = _make_suggest_item(name, desc or url, url, author)
+        if item:
+            items.append(item)
+    return items
+
+
+def cmd_suggest(args: argparse.Namespace) -> int:
+    template_url = str(args.url or "").strip()
+    query = str(args.query or "").strip()
+    cache_dir = Path(args.cache_dir) if args.cache_dir else _default_cache_dir()
+    provider = _detect_suggest_provider(template_url)
+
+    if not provider or len(query) < 2:
+        print(json.dumps({"ok": True, "provider": provider, "items": []}))
+        return 0
+
+    try:
+        if provider == "google":
+            items = _suggest_google_or_youtube(template_url, query, youtube=False)
+        elif provider == "youtube":
+            items = _suggest_google_or_youtube(template_url, query, youtube=True)
+        elif provider == "github-repos":
+            items = _suggest_github_repos(query)
+        elif provider == "omarchy-issues":
+            items = _suggest_omarchy_issues(query)
+        elif provider == "npm":
+            items = _suggest_npm(query)
+        elif provider == "crates":
+            items = _suggest_crates(query)
+        elif provider == "pypi":
+            items = _suggest_pypi(query)
+        elif provider == "omarchy-plugins":
+            items = _suggest_omarchy_plugins(query, cache_dir)
+        else:
+            items = []
+        print(json.dumps({"ok": True, "provider": provider, "items": items}))
+    except Exception as exc:
+        print(json.dumps({"ok": False, "provider": provider, "items": [], "error": str(exc)}))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="browse.omarchy Python stdlib helper")
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
@@ -1217,6 +1547,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--tags", default="")
     p_add.add_argument("--config-dir", default=None, help="Optional config directory override")
     p_add.set_defaults(func=cmd_cli_add)
+
+    p_suggest = subparsers.add_parser("suggest", help="Fetch live suggestions for supported {input} templates")
+    p_suggest.add_argument("--url", required=True, help="Template URL")
+    p_suggest.add_argument("--query", required=True, help="User input query")
+    p_suggest.add_argument("--cache-dir", default=None, help="Optional cache directory override")
+    p_suggest.set_defaults(func=cmd_suggest)
 
     return parser
 

@@ -152,8 +152,11 @@ PanelWindow {
     onLoadFailed: window.glassy = false
   }
 
-  readonly property int cardWidth: Math.min(Style.space(760), Math.max(Style.space(320), window.width - Style.space(48)))
-  readonly property int cardHeight: Math.min(Style.space(520), Math.max(Style.space(280), window.height - Style.gapsOut * 2))
+  readonly property string windowSizeSetting: String(window.currentConfig.windowSize || "standard")
+  readonly property int targetWidthPx: window.windowSizeSetting === "compact" ? 760 : (window.windowSizeSetting === "large" ? 1080 : 920)
+  readonly property int targetHeightPx: window.windowSizeSetting === "compact" ? 520 : (window.windowSizeSetting === "large" ? 720 : 620)
+  readonly property int cardWidth: Math.min(Style.space(window.targetWidthPx), Math.max(Style.space(320), window.width - Style.space(48)))
+  readonly property int cardHeight: Math.min(Style.space(window.targetHeightPx), Math.max(Style.space(280), window.height - Style.gapsOut * 2))
 
   property var viewState: ViewState.createState()
   readonly property string activeView: window.viewState.view
@@ -173,6 +176,16 @@ PanelWindow {
   property var displayRows: []
   property int totalMatched: 0
   property int selectedRowIndex: -1
+  property var promptDisplayRows: []
+  property int promptSelectedRowIndex: -1
+  readonly property var selectedPromptRow: (
+    window.promptSelectedRowIndex >= 0
+    && window.promptSelectedRowIndex < window.promptDisplayRows.length
+    && window.promptDisplayRows[window.promptSelectedRowIndex]
+    && !window.promptDisplayRows[window.promptSelectedRowIndex].isSection
+      ? window.promptDisplayRows[window.promptSelectedRowIndex]
+      : null
+  )
   readonly property var selectedEntry: (
     window.selectedRowIndex >= 0
     && window.selectedRowIndex < window.displayRows.length
@@ -289,6 +302,17 @@ PanelWindow {
     onTriggered: window.promptEmptyPulse = false
   }
 
+  Timer {
+    id: suggestDebounceTimer
+    interval: 250
+    repeat: false
+    onTriggered: {
+      if (window.activeView !== "prompt" || !window.promptEntry || !window.sync) return
+      if (window.currentConfig.liveInputSuggestions === false) return
+      window.sync.suggest(window.promptEntry.url, window.viewState.promptQuery)
+    }
+  }
+
   function showNotice(message, isError) {
     window.statusNotice = String(message || "")
     window.statusNoticeIsError = Boolean(isError)
@@ -357,7 +381,11 @@ PanelWindow {
   }
 
   function prepareClose() {
+    suggestDebounceTimer.stop()
+    if (window.sync) window.sync.clearSuggestions()
     window._updateState(ViewState.onHide(window.viewState))
+    window.promptDisplayRows = []
+    window.promptSelectedRowIndex = -1
     window.statusNotice = ""
     window.promptEmptyPulse = false
     actionPanel.reset()
@@ -402,6 +430,16 @@ PanelWindow {
     target: window.sync
     function onBrowserBookmarksChanged() { window.rebuildEntries(true) }
     function onExternalBookmarksChanged() { window.rebuildEntries(true) }
+    function onSuggestResultsChanged() {
+      if (window.activeView === "prompt") {
+        window.rebuildPromptRows(true)
+      }
+    }
+    function onSuggestingChanged() {
+      if (window.activeView === "prompt") {
+        window.rebuildPromptRows(true)
+      }
+    }
     function onLaunchBlocked(_url, reason) {
       window.showNotice(reason || strings.t("notice.invalidUrl", "Blocked invalid or unsupported URL scheme"), true)
     }
@@ -620,6 +658,223 @@ PanelWindow {
     window.viewState = nextState
   }
 
+  function rebuildPromptRows(preserveSelection) {
+    var entry = window.promptEntry
+    if (!entry) {
+      window.promptDisplayRows = []
+      window.promptSelectedRowIndex = -1
+      return
+    }
+
+    var keepKey = ""
+    if (preserveSelection && window.selectedPromptRow && window.selectedPromptRow.entry) {
+      keepKey = String(window.selectedPromptRow.entry.id || "")
+    }
+
+    var q = String(window.viewState.promptQuery || "").trim()
+    var rows = []
+    var primaryUrl = q !== "" ? Schema.expandUrlTemplate(entry.url, q) : ""
+    rows.push({
+      isSection: false,
+      title: q !== ""
+        ? (String(entry.title || "Search") + " \u2014 \"" + q + "\"")
+        : String(entry.title || ""),
+      entry: {
+        id: "__prompt_primary__",
+        title: q !== ""
+          ? (String(entry.title || "Search") + " \u2014 \"" + q + "\"")
+          : String(entry.title || ""),
+        url: primaryUrl || String(entry.url || ""),
+        sourceLabel: strings.t("prompt.searchBadge", "Search"),
+        sourceKind: "global",
+        parameterized: q === "",
+        alias: "",
+        directUrl: primaryUrl || "",
+        queryInput: q
+      },
+      shortcutNumber: 0
+    })
+
+    // Live debounced results from provider API
+    var suggestions = (window.sync && Array.isArray(window.sync.suggestResults))
+      ? window.sync.suggestResults
+      : []
+    var isFetching = Boolean(window.sync && window.sync.suggesting)
+    if (suggestions.length > 0 || isFetching) {
+      rows.push({
+        isSection: true,
+        title: isFetching && suggestions.length === 0
+          ? strings.t("prompt.fetching", "Fetching live results\u2026")
+          : strings.t("prompt.liveResults", "Live Results"),
+        entry: null,
+        shortcutNumber: 0
+      })
+      for (var s = 0; s < suggestions.length; s++) {
+        var item = suggestions[s]
+        if (!item || !item.url) continue
+        rows.push({
+          isSection: false,
+          title: String(item.title || ""),
+          entry: {
+            id: "__suggest__" + s + "__" + String(item.url),
+            title: String(item.title || ""),
+            url: String(item.subtitle || item.url),
+            sourceLabel: String(item.badge || "Live"),
+            sourceKind: "external",
+            parameterized: false,
+            alias: "",
+            directUrl: String(item.url),
+            queryInput: String(item.query || q)
+          },
+          shortcutNumber: 0
+        })
+      }
+    }
+
+    // Recent query history for this template
+    var historyMap = (window.store && window.store.frecencyState && window.store.frecencyState.promptHistory)
+      ? window.store.frecencyState.promptHistory
+      : ({})
+    var rawHist = Array.isArray(historyMap[entry.url]) ? historyMap[entry.url] : []
+    var qLower = q.toLowerCase()
+    var matchedHist = []
+    for (var h = 0; h < rawHist.length; h++) {
+      var hq = String(rawHist[h] || "").trim()
+      if (hq === "" || hq === q) continue
+      if (qLower === "" || hq.toLowerCase().indexOf(qLower) !== -1) {
+        matchedHist.push(hq)
+      }
+    }
+    if (matchedHist.length > 0) {
+      rows.push({
+        isSection: true,
+        title: strings.t("prompt.recentQueries", "Recent Queries"),
+        entry: null,
+        shortcutNumber: 0
+      })
+      for (var m = 0; m < matchedHist.length; m++) {
+        var histQuery = matchedHist[m]
+        var histExpanded = Schema.expandUrlTemplate(entry.url, histQuery)
+        if (!histExpanded) continue
+        rows.push({
+          isSection: false,
+          title: histQuery,
+          entry: {
+            id: "__hist__" + histQuery,
+            title: histQuery,
+            url: histExpanded,
+            sourceLabel: strings.t("prompt.recentBadge", "Recent"),
+            sourceKind: "global",
+            parameterized: false,
+            alias: "",
+            directUrl: histExpanded,
+            queryInput: histQuery
+          },
+          shortcutNumber: 0
+        })
+      }
+    }
+
+    var shortcut = 1
+    var keepIdx = -1
+    var firstIdx = -1
+    for (var idx = 0; idx < rows.length; idx++) {
+      if (rows[idx].isSection) continue
+      if (firstIdx < 0) firstIdx = idx
+      if (keepKey !== "" && rows[idx].entry && rows[idx].entry.id === keepKey) {
+        keepIdx = idx
+      }
+      if (shortcut <= 9) {
+        rows[idx].shortcutNumber = shortcut
+        shortcut += 1
+      }
+    }
+
+    window.promptDisplayRows = rows
+    window.promptSelectedRowIndex = keepIdx >= 0 ? keepIdx : firstIdx
+    if (window.promptSelectedRowIndex >= 0) {
+      if (window.promptSelectedRowIndex === firstIdx) {
+        promptResultsList.positionViewAtBeginning()
+      } else {
+        promptResultsList.positionViewAtIndex(window.promptSelectedRowIndex, ListView.Contain)
+      }
+    }
+  }
+
+  function nextPromptSelectableIndex(fromIndex, delta) {
+    var rows = window.promptDisplayRows
+    if (!rows || rows.length === 0) return -1
+    var step = delta < 0 ? -1 : 1
+    var total = rows.length
+    var start = fromIndex
+    if (start < 0 || start >= total) start = step > 0 ? -1 : total
+    for (var offset = 1; offset <= total; offset++) {
+      var idx = (start + step * offset + total * 2) % total
+      if (rows[idx] && !rows[idx].isSection) return idx
+    }
+    return -1
+  }
+
+  function movePromptSelection(delta) {
+    var steps = Math.abs(delta)
+    var dir = delta < 0 ? -1 : 1
+    var target = window.promptSelectedRowIndex
+    for (var i = 0; i < steps; i++) {
+      var next = window.nextPromptSelectableIndex(target, dir)
+      if (next < 0) break
+      target = next
+    }
+    if (target >= 0) {
+      window.promptSelectedRowIndex = target
+      if (target === window.nthPromptSelectableIndex(1)) {
+        promptResultsList.positionViewAtBeginning()
+      } else {
+        promptResultsList.positionViewAtIndex(target, ListView.Contain)
+      }
+    }
+  }
+
+  function nthPromptSelectableIndex(n) {
+    if (n < 1) return -1
+    var seen = 0
+    for (var i = 0; i < window.promptDisplayRows.length; i++) {
+      var r = window.promptDisplayRows[i]
+      if (!r || r.isSection) continue
+      seen += 1
+      if (seen === n) return i
+    }
+    return -1
+  }
+
+  function activatePromptRow(rowObj, isPrivate) {
+    if (!window.promptEntry) return false
+    var pEntry = rowObj && rowObj.entry ? rowObj.entry : null
+    if (!pEntry || !pEntry.directUrl) {
+      window.promptEmptyPulse = true
+      pulseTimer.restart()
+      return false
+    }
+    var targetUrl = String(pEntry.directUrl)
+    if (!Schema.isSafeHttpUrl(targetUrl)) {
+      window.showNotice(strings.t("notice.invalidUrl", "Blocked invalid or unsupported URL scheme"), true)
+      return false
+    }
+    var targetBrowser = ViewState.resolveLaunchBrowser(
+      window.sessionBrowserOverride,
+      window.promptEntry.browser,
+      window.currentConfig.defaultBrowser
+    )
+    if (window.store) {
+      window.store.recordLaunch(window.promptEntry.url, String(pEntry.queryInput || window.viewState.promptQuery || ""))
+    }
+    if (window.sync && window.sync.launchUrl(targetUrl, targetBrowser, Boolean(isPrivate))) {
+      window.dismissRequested()
+      return true
+    }
+    window.showNotice(strings.t("notice.invalidUrl", "Blocked invalid or unsupported URL scheme"), true)
+    return false
+  }
+
   function launchEntry(entry, rawInput, isPrivate) {
     if (!entry) return false
     var expanded = Schema.expandUrlTemplate(entry.url, rawInput)
@@ -640,7 +895,7 @@ PanelWindow {
     )
 
     if (window.store) {
-      window.store.recordLaunch(entry.url)
+      window.store.recordLaunch(entry.url, entry.parameterized ? String(rawInput || "") : "")
     }
     if (window.sync && window.sync.launchUrl(expanded, targetBrowser, Boolean(isPrivate))) {
       window.dismissRequested()
@@ -653,8 +908,11 @@ PanelWindow {
   function activateEntry(entry, isPrivate) {
     if (!entry) return
     if (entry.parameterized) {
+      suggestDebounceTimer.stop()
+      if (window.sync) window.sync.clearSuggestions()
       window.promptEmptyPulse = false
       window._updateState(ViewState.enterPrompt(window.viewState, entry, Boolean(isPrivate)))
+      window.rebuildPromptRows(false)
       window.focusSearchInput()
       return
     }
@@ -755,6 +1013,10 @@ PanelWindow {
       return
     }
     if (res.effect === "popPrompt" || res.effect === "popEditor" || res.effect === "popSettings") {
+      suggestDebounceTimer.stop()
+      if (res.effect === "popPrompt" && window.sync) {
+        window.sync.clearSuggestions()
+      }
       window.promptEmptyPulse = false
       window._updateState(res.state)
       window.focusSearchInput()
@@ -940,7 +1202,14 @@ PanelWindow {
         return true
       }
       if (ctrl && !alt && !shift && !meta && key === Qt.Key_Y) {
-        window.copyEntryUrl(window.promptEntry, window.viewState.promptQuery)
+        var copyTarget = (window.selectedPromptRow && window.selectedPromptRow.entry && window.selectedPromptRow.entry.directUrl)
+          ? window.selectedPromptRow.entry.directUrl
+          : ""
+        if (copyTarget !== "") {
+          window.copyEntryUrl({ url: copyTarget, parameterized: false }, "")
+        } else {
+          window.copyEntryUrl(window.promptEntry, window.viewState.promptQuery)
+        }
         return true
       }
       if (ctrl && !alt && !shift && !meta && key === Qt.Key_O) {
@@ -951,11 +1220,43 @@ PanelWindow {
         var clearedPrompt = ViewState.cloneState(window.viewState)
         clearedPrompt.promptQuery = ""
         window._updateState(clearedPrompt)
+        suggestDebounceTimer.stop()
+        if (window.sync) window.sync.clearSuggestions()
+        window.rebuildPromptRows(false)
+        return true
+      }
+      if (key === Qt.Key_Up || (ctrl && !alt && !shift && !meta && key === Qt.Key_P)) {
+        window.movePromptSelection(-1)
+        return true
+      }
+      if (key === Qt.Key_Down || (ctrl && !alt && !shift && !meta && key === Qt.Key_J)) {
+        window.movePromptSelection(1)
+        return true
+      }
+      if (key === Qt.Key_PageUp) {
+        window.movePromptSelection(-6)
+        return true
+      }
+      if (key === Qt.Key_PageDown) {
+        window.movePromptSelection(6)
+        return true
+      }
+      if (alt && !ctrl && !meta && key >= Qt.Key_1 && key <= Qt.Key_9) {
+        var pNth = window.nthPromptSelectableIndex(key - Qt.Key_0)
+        if (pNth >= 0 && window.promptDisplayRows[pNth]) {
+          window.promptSelectedRowIndex = pNth
+          promptResultsList.positionViewAtIndex(pNth, ListView.Contain)
+          window.activatePromptRow(window.promptDisplayRows[pNth], shift || window.promptPrivate)
+        }
         return true
       }
       if (enter && !ctrl && !alt && !meta) {
         var usePrivate = shift || window.promptPrivate
-        window.launchEntry(window.promptEntry, window.viewState.promptQuery, usePrivate)
+        if (window.selectedPromptRow) {
+          window.activatePromptRow(window.selectedPromptRow, usePrivate)
+        } else {
+          window.launchEntry(window.promptEntry, window.viewState.promptQuery, usePrivate)
+        }
         return true
       }
       return false
@@ -1329,6 +1630,13 @@ PanelWindow {
                 if (window.promptEmptyPulse && omniboxInput.text.trim() !== "") {
                   window.promptEmptyPulse = false
                 }
+                if (omniboxInput.text.trim().length >= 2 && window.currentConfig.liveInputSuggestions !== false) {
+                  suggestDebounceTimer.restart()
+                } else {
+                  suggestDebounceTimer.stop()
+                  if (window.sync) window.sync.clearSuggestions()
+                }
+                window.rebuildPromptRows(false)
               } else if (window.activeView === "search") {
                 var nextSearch = ViewState.cloneState(window.viewState)
                 nextSearch.query = omniboxInput.text
@@ -1573,42 +1881,50 @@ PanelWindow {
           }
         }
 
-        // Stage 2 Prompt Details Card
-        Column {
+        // Stage 2 Prompt Live Results & Recent Queries
+        ListView {
+          id: promptResultsList
           visible: window.activeView === "prompt" && Boolean(window.promptEntry)
-          anchors.centerIn: parent
-          width: Math.min(parent.width - Style.space(48), Style.space(520))
-          spacing: Style.space(10)
+          anchors.fill: parent
+          anchors.margins: Style.space(6)
+          clip: true
+          spacing: Style.space(2)
+          boundsBehavior: Flickable.StopAtBounds
+          model: window.promptDisplayRows
 
-          PlainText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: window.promptEntry ? String(window.promptEntry.title || "") : ""
-            color: Commons.Color.menu.text
-            font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.heading
-            font.weight: Font.DemiBold
-          }
+          delegate: Item {
+            id: promptRowDelegate
+            required property var modelData
+            required property int index
 
-          PlainText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            text: window.promptEntry ? String(window.promptEntry.url || "") : ""
-            color: Commons.Color.menu.text
-            opacity: 0.55
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-          }
+            width: promptResultsList.width
+            height: promptResultRow.height
 
-          PlainText {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            visible: window.promptPrivate
-            text: strings.t("actions.openPrivate", "Open in Incognito")
-            color: Commons.Color.accent
-            font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
-            font.weight: Font.DemiBold
+            ResultRow {
+              id: promptResultRow
+              width: promptRowDelegate.width
+              index: promptRowDelegate.index
+              entry: promptRowDelegate.modelData ? promptRowDelegate.modelData.entry : null
+              title: promptRowDelegate.modelData
+                ? (promptRowDelegate.modelData.isSection
+                    ? String(promptRowDelegate.modelData.title || "")
+                    : (promptRowDelegate.modelData.entry ? String(promptRowDelegate.modelData.entry.title || "") : ""))
+                : ""
+              isSection: Boolean(promptRowDelegate.modelData && promptRowDelegate.modelData.isSection)
+              selected: !isSection && promptRowDelegate.index === window.promptSelectedRowIndex
+              shortcutNumber: promptRowDelegate.modelData ? Number(promptRowDelegate.modelData.shortcutNumber || 0) : 0
+              onHovered: function(idx) {
+                if (idx >= 0 && idx < window.promptDisplayRows.length && !window.promptDisplayRows[idx].isSection) {
+                  window.promptSelectedRowIndex = idx
+                }
+              }
+              onClicked: function(idx) {
+                if (idx >= 0 && idx < window.promptDisplayRows.length && !window.promptDisplayRows[idx].isSection) {
+                  window.promptSelectedRowIndex = idx
+                  window.activatePromptRow(window.promptDisplayRows[idx], window.promptPrivate)
+                }
+              }
+            }
           }
         }
       }

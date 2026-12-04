@@ -513,7 +513,7 @@ Item {
     return { ok: true }
   }
 
-  function recordLaunch(url) {
+  function recordLaunch(url, queryInput) {
     if (!store._stateLoaded) {
       stateFile.waitForJob()
     }
@@ -523,7 +523,7 @@ Item {
     if (!Schema.isSafeHttpUrl(url)) {
       return false
     }
-    var nextState = Frecency.recordLaunch(store.frecencyState, url.trim(), Date.now())
+    var nextState = Frecency.recordLaunch(store.frecencyState, url.trim(), Date.now(), queryInput)
     store.frecencyState = nextState
     store._stateMissing = false
     store.storeChanged()

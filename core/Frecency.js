@@ -25,24 +25,44 @@ function score(entry, nowMs) {
 }
 
 /**
- * Return a new state object with the launch count and timestamp updated for url.
+ * Return a new state object with the launch count, timestamp, and optional promptHistory updated.
  */
-function recordLaunch(state, url, nowMs) {
+function recordLaunch(state, url, nowMs, queryInput) {
   var nextFrecency = {};
-  if (state && typeof state === "object" && !Array.isArray(state) &&
-      state.frecency && typeof state.frecency === "object" && !Array.isArray(state.frecency)) {
-    var keys = Object.keys(state.frecency);
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i];
-      var item = state.frecency[key];
-      if (typeof key === "string" && key.trim() !== "" && item && typeof item === "object") {
-        var c = (typeof item.count === "number" && isFinite(item.count) && item.count >= 0)
-          ? Math.floor(item.count)
-          : 0;
-        var lu = (typeof item.lastUsed === "number" && isFinite(item.lastUsed) && item.lastUsed >= 0)
-          ? item.lastUsed
-          : 0;
-        nextFrecency[key] = { count: c, lastUsed: lu };
+  var nextHistory = {};
+  if (state && typeof state === "object" && !Array.isArray(state)) {
+    if (state.frecency && typeof state.frecency === "object" && !Array.isArray(state.frecency)) {
+      var keys = Object.keys(state.frecency);
+      for (var i = 0; i < keys.length; i++) {
+        var key = keys[i];
+        var item = state.frecency[key];
+        if (typeof key === "string" && key.trim() !== "" && item && typeof item === "object") {
+          var c = (typeof item.count === "number" && isFinite(item.count) && item.count >= 0)
+            ? Math.floor(item.count)
+            : 0;
+          var lu = (typeof item.lastUsed === "number" && isFinite(item.lastUsed) && item.lastUsed >= 0)
+            ? item.lastUsed
+            : 0;
+          nextFrecency[key] = { count: c, lastUsed: lu };
+        }
+      }
+    }
+    if (state.promptHistory && typeof state.promptHistory === "object" && !Array.isArray(state.promptHistory)) {
+      var hKeys = Object.keys(state.promptHistory);
+      for (var h = 0; h < hKeys.length; h++) {
+        var hKey = hKeys[h];
+        var hList = state.promptHistory[hKey];
+        if (typeof hKey === "string" && hKey.trim() !== "" && hKey !== "__proto__" && Array.isArray(hList)) {
+          var copy = [];
+          for (var idx = 0; idx < hList.length && copy.length < 15; idx++) {
+            if (typeof hList[idx] === "string" && hList[idx].trim() !== "" && copy.indexOf(hList[idx].trim()) === -1) {
+              copy.push(hList[idx].trim());
+            }
+          }
+          if (copy.length > 0) {
+            nextHistory[hKey] = copy;
+          }
+        }
       }
     }
   }
@@ -56,11 +76,24 @@ function recordLaunch(state, url, nowMs) {
       count: prevCount + 1,
       lastUsed: now
     };
+
+    if (typeof queryInput === "string" && queryInput.trim() !== "") {
+      var cleanQuery = queryInput.trim();
+      var existing = Array.isArray(nextHistory[targetUrl]) ? nextHistory[targetUrl] : [];
+      var updated = [cleanQuery];
+      for (var k = 0; k < existing.length && updated.length < 15; k++) {
+        if (existing[k] !== cleanQuery) {
+          updated.push(existing[k]);
+        }
+      }
+      nextHistory[targetUrl] = updated;
+    }
   }
 
   return {
     version: STATE_VERSION,
-    frecency: nextFrecency
+    frecency: nextFrecency,
+    promptHistory: nextHistory
   };
 }
 

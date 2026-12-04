@@ -8,6 +8,7 @@ var KNOWN_SYNC_BROWSERS = [
   "firefox",
   "zen"
 ];
+var WINDOW_SIZES = ["compact", "standard", "large"];
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -147,6 +148,8 @@ function normalizeConfig(raw) {
   var maxResults = (typeof src.maxResults === "number" && isFinite(src.maxResults) && src.maxResults > 0)
     ? Math.floor(src.maxResults)
     : 100;
+  var rawWindowSize = typeof src.windowSize === "string" ? src.windowSize.trim().toLowerCase() : "";
+  var windowSize = WINDOW_SIZES.indexOf(rawWindowSize) !== -1 ? rawWindowSize : "standard";
 
   return {
     version: SCHEMA_VERSION,
@@ -154,6 +157,8 @@ function normalizeConfig(raw) {
     defaultBrowser: defaultBrowser,
     syncBrowsers: normalizeSyncBrowsers(src.syncBrowsers),
     deduplicateUrls: typeof src.deduplicateUrls === "boolean" ? src.deduplicateUrls : true,
+    windowSize: windowSize,
+    liveInputSuggestions: typeof src.liveInputSuggestions === "boolean" ? src.liveInputSuggestions : true,
     externalBookmarkFiles: normalizeStringArray(src.externalBookmarkFiles),
     maxResults: maxResults
   };
@@ -213,9 +218,36 @@ function normalizeState(raw) {
     }
   }
 
+  var promptHistory = {};
+  if (isPlainObject(raw) && isPlainObject(raw.promptHistory)) {
+    var phKeys = Object.keys(raw.promptHistory);
+    for (var j = 0; j < phKeys.length; j++) {
+      var tplUrl = phKeys[j];
+      if (typeof tplUrl !== "string" || tplUrl.trim() === "" || tplUrl === "__proto__") {
+        continue;
+      }
+      var rawQueries = raw.promptHistory[tplUrl];
+      if (!Array.isArray(rawQueries)) {
+        continue;
+      }
+      var cleanQueries = [];
+      for (var k = 0; k < rawQueries.length && cleanQueries.length < 15; k++) {
+        if (typeof rawQueries[k] !== "string") continue;
+        var q = rawQueries[k].trim();
+        if (q !== "" && cleanQueries.indexOf(q) === -1) {
+          cleanQueries.push(q);
+        }
+      }
+      if (cleanQueries.length > 0) {
+        promptHistory[tplUrl] = cleanQueries;
+      }
+    }
+  }
+
   return {
     version: SCHEMA_VERSION,
-    frecency: frecency
+    frecency: frecency,
+    promptHistory: promptHistory
   };
 }
 
