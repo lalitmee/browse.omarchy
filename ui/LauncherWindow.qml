@@ -1604,14 +1604,15 @@ PanelWindow {
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(8)
 
-          PlainText {
+          Image {
             visible: window.activeView === "search"
             anchors.verticalCenter: parent.verticalCenter
-            text: "⌘"
-            color: Commons.Color.accent
-            font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.heading
-            font.weight: Font.DemiBold
+            width: Style.space(22)
+            height: Style.space(22)
+            source: Qt.resolvedUrl("../assets/logo.png")
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
           }
 
           Rectangle {

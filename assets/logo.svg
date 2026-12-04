@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#131924"/>
+      <stop offset="100%" stop-color="#1D2738"/>
+    </linearGradient>
+    <linearGradient id="markGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="tabGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#A5B4FC" stop-opacity="0.95"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle container -->
+  <rect x="20" y="20" width="472" height="472" rx="108" fill="url(#bgGrad)"/>
+  <rect x="20" y="20" width="472" height="472" rx="108" fill="none" stroke="#38BDF8" stroke-opacity="0.28" stroke-width="8"/>
+
+  <!-- Subtle top browser-tab bar accent -->
+  <rect x="116" y="102" width="124" height="28" rx="14" fill="url(#tabGrad)" opacity="0.28"/>
+  <rect x="256" y="102" width="140" height="28" rx="14" fill="#94A3B8" opacity="0.16"/>
+
+  <!-- Crisp geometric bookmark ribbon -->
+  <path d="M156 154 C156 138.536 168.536 126 184 126 L328 126 C343.464 126 356 138.536 356 154 L356 392 C356 401.4 345.1 406.8 337.5 401.2 L256 341 L174.5 401.2 C166.9 406.8 156 401.4 156 392 Z"
+        fill="url(#markGrad)"/>
+
+  <!-- Inner launch chevron / compass-cutout -->
+  <path d="M214 238 L256 192 L298 238 L280 256 L268 243 L268 294 L244 294 L244 243 L232 256 Z"
+        fill="#0F172A"/>
+</svg>

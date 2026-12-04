@@ -1,6 +1,10 @@
 # browse.omarchy
 
-Global bookmark manager and parameterized web search launcher for Omarchy (`lalitmee.browse`).
+<p align="left">
+  <img src="assets/logo.png" alt="browse.omarchy logo" width="64" height="64" />
+</p>
+
+Global bookmark manager, parameterized web search launcher, and live browser tab switcher for Omarchy (`lalitmee.browse`).
 
 `browse.omarchy` summons an instant, keyboard-first floating overlay inside `omarchy-shell` (`WlrLayershell.namespace: "omarchy-menu"`) with native Omarchy theme colors, fonts, borders, glassy transparency, reduced motion, and translation catalog support.
 
