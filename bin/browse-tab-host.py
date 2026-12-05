@@ -8,13 +8,15 @@ import json
 import os
 import signal
 import socket
-import stat
 import struct
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 from typing import Any
+
+from browse_tab_runtime import tabs_runtime_dir
 
 HOST_NAME = "com.lalitmee.browse"
 DEFAULT_EXTENSION_ID = "oaioheaiemcjmndoefminonblmnnbghn"
@@ -27,37 +29,16 @@ NATIVE_HOST_DIRS = [
 ]
 
 
-def get_tabs_runtime_dir() -> Path:
-    uid = os.getuid()
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if runtime:
-        base = Path(runtime) / "browse-omarchy-tabs"
-    else:
-        base = Path(f"/tmp/browse-omarchy-tabs-{uid}")
-    if base.is_symlink():
-        raise RuntimeError(f"Refusing symlink runtime directory: {base}")
-    base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    st = os.lstat(base)
-    if not stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode):
-        raise RuntimeError(f"Runtime path is not a directory: {base}")
-    if st.st_uid != uid:
-        raise RuntimeError(f"Runtime directory not owned by current user: {base}")
-    if (st.st_mode & 0o077) != 0:
-        os.chmod(base, 0o700)
-        st = os.lstat(base)
-        if (st.st_mode & 0o077) != 0:
-            raise RuntimeError(f"Failed to secure runtime directory permissions: {base}")
-    return base
-
-
 def write_atomic_json(path: Path, payload: dict[str, Any]) -> None:
-    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
-    data = json.dumps(payload, ensure_ascii=False)
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(data)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            os.fchmod(fh.fileno(), 0o600)
+            json.dump(payload, fh, ensure_ascii=False)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def read_native_message(stream: Any) -> dict[str, Any] | None:
@@ -157,7 +138,7 @@ def detect_parent_browser() -> tuple[str, str] | None:
 
 
 def run_native_host() -> int:
-    runtime_dir = get_tabs_runtime_dir()
+    runtime_dir = tabs_runtime_dir(create=True)
     pid = os.getpid()
     sock_path = runtime_dir / f"{pid}.sock"
     snapshot_path = runtime_dir / f"{pid}.json"
@@ -255,7 +236,11 @@ def main() -> int:
         print(json.dumps(result, indent=2))
         return 0
 
-    return run_native_host()
+    try:
+        return run_native_host()
+    except OSError as exc:
+        print(f"Tab bridge: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

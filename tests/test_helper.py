@@ -8,10 +8,13 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HELPER_PATH = REPO_ROOT / "bin" / "browse-helper.py"
+sys.path.insert(0, str(HELPER_PATH.parent))
+import browse_tab_runtime
 
 
 def make_executable(path: Path, content: str) -> None:
@@ -697,17 +700,45 @@ class BrowseHelperTests(unittest.TestCase):
             self.assertFalse(res_err["ok"])
             self.assertEqual(res_err["items"], [])
 
+    def test_tab_runtime_fallback_is_private_and_shared(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_RUNTIME_DIR": ""}):
+            with patch.object(browse_tab_runtime, "TEMP_DIR", Path(tmp)):
+                expected = Path(tmp) / f"browse-omarchy-tabs-{os.getuid()}"
+                with self.assertRaises(FileNotFoundError):
+                    browse_tab_runtime.tabs_runtime_dir()
+                self.assertEqual(browse_tab_runtime.tabs_runtime_dir(create=True), expected)
+                self.assertEqual(browse_tab_runtime.tabs_runtime_dir(), expected)
+                self.assertEqual(stat.S_IMODE(expected.stat().st_mode), 0o700)
+
+    def test_tab_runtime_rejects_unsafe_directories(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            private = root / "private"
+            private.mkdir(mode=0o700)
+            alias = root / "alias"
+            alias.symlink_to(private, target_is_directory=True)
+            public = root / "public"
+            public.mkdir(mode=0o700)
+            public.chmod(0o777)
+            for path in (alias, public, alias / "tabs", public / "tabs"):
+                with self.subTest(path=path), self.assertRaises(PermissionError):
+                    browse_tab_runtime.tabs_runtime_dir(override=str(path), create=True)
+            proc = self.run_helper(["list-tabs", "--runtime-dir", str(public)])
+            self.assertEqual(proc.returncode, 1, msg=proc.stderr)
+            self.assertEqual(json.loads(proc.stdout)["tabs"], [])
+
     def test_list_and_focus_tabs_via_runtime_socket(self) -> None:
         import socket
         import threading
 
         with tempfile.TemporaryDirectory() as tmp:
             runtime_dir = Path(tmp) / "browse-omarchy-tabs"
-            runtime_dir.mkdir(parents=True)
+            runtime_dir.mkdir(mode=0o700)
 
             # Stale PID should be ignored and cleaned up
             stale_snap = runtime_dir / "99999999.json"
             stale_snap.write_text(json.dumps({"pid": 99999999, "tabs": []}), encoding="utf-8")
+            stale_snap.chmod(0o600)
 
             pid = os.getpid()
             snap_file = runtime_dir / f"{pid}.json"
@@ -743,8 +774,13 @@ class BrowseHelperTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
+            snap_file.chmod(0o600)
+            public_snapshot = runtime_dir / "public.json"
+            public_snapshot.write_bytes(snap_file.read_bytes())
+            public_snapshot.chmod(0o644)
+            (runtime_dir / "alias.json").symlink_to(snap_file)
 
-            proc = self.run_helper(["list-tabs", "--runtime-dir", str(runtime_dir)])
+            proc = self.run_helper(["list-tabs"], env_overrides={"XDG_RUNTIME_DIR": tmp})
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
             payload = json.loads(proc.stdout)
             self.assertTrue(payload["ok"])
@@ -757,6 +793,7 @@ class BrowseHelperTests(unittest.TestCase):
             received: list[dict] = []
             server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             server.bind(str(sock_path))
+            sock_path.chmod(0o600)
             server.listen(1)
 
             def serve_one() -> None:

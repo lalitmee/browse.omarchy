@@ -16,6 +16,8 @@ import shlex
 import shutil
 import socket
 import sqlite3
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -26,6 +28,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+from browse_tab_runtime import require_private_entry, tabs_runtime_dir
 
 
 SCHEMA_VERSION = 1
@@ -1532,11 +1536,6 @@ def cmd_suggest(args: argparse.Namespace) -> int:
     return 0
 
 
-def _tabs_runtime_dir() -> Path:
-    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
-    return Path(runtime) / "browse-omarchy-tabs"
-
-
 def _pid_alive(pid: int) -> bool:
     if pid <= 0:
         return False
@@ -1552,18 +1551,23 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _send_tab_host_cmd(pid: int, payload: dict[str, Any]) -> dict[str, Any]:
-    sock_path = _tabs_runtime_dir() / f"{pid}.sock"
-    if not sock_path.exists():
-        return {"ok": False, "error": f"Tab host socket not found for PID {pid}"}
     try:
+        sock_path = tabs_runtime_dir() / f"{pid}.sock"
+        require_private_entry(sock_path, sock_path.lstat(), stat.S_ISSOCK)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(2.0)
             client.connect(str(sock_path))
+            credentials = client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+            _, peer_uid, _ = struct.unpack("iII", credentials)
+            if peer_uid != os.getuid():
+                raise PermissionError(f"Tab host socket peer is not owned by the current user: {sock_path}")
             client.sendall((json.dumps(payload) + "\n").encode("utf-8"))
             resp = client.recv(4096).decode("utf-8", errors="replace").strip()
             if resp:
                 return json.loads(resp)
             return {"ok": True}
+    except FileNotFoundError:
+        return {"ok": False, "error": f"Tab host socket not found for PID {pid}"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
 
@@ -1623,26 +1627,33 @@ def _focus_hyprland_browser(browser_id: str, tab_title: str = "") -> bool:
 
 
 def cmd_list_tabs(args: argparse.Namespace) -> int:
-    runtime_dir = Path(args.runtime_dir) if getattr(args, "runtime_dir", None) else _tabs_runtime_dir()
+    try:
+        runtime_dir = tabs_runtime_dir(override=args.runtime_dir)
+    except FileNotFoundError:
+        runtime_dir = None
+    except OSError as exc:
+        print(json.dumps({"ok": False, "error": str(exc), "connectedBrowsers": [], "tabs": []}))
+        return 1
     tabs: list[dict[str, Any]] = []
     browsers: dict[str, dict[str, Any]] = {}
 
-    if runtime_dir.is_dir():
+    if runtime_dir is not None:
         for snap_path in sorted(runtime_dir.glob("*.json")):
             if snap_path.name.startswith("."):
                 continue
             try:
+                require_private_entry(snap_path, snap_path.lstat(), stat.S_ISREG)
                 pid_str = snap_path.stem
                 pid = int(pid_str) if pid_str.isdigit() else 0
                 if pid > 0 and not _pid_alive(pid):
-                    for stale in (snap_path, runtime_dir / f"{pid}.sock"):
-                        try:
-                            if stale.exists():
-                                stale.unlink()
-                        except OSError:
-                            pass
+                    snap_path.unlink(missing_ok=True)
+                    stale_socket = runtime_dir / f"{pid}.sock"
+                    require_private_entry(stale_socket, stale_socket.lstat(), stat.S_ISSOCK)
+                    stale_socket.unlink(missing_ok=True)
                     continue
-                with open(snap_path, "r", encoding="utf-8") as fh:
+                fd = os.open(snap_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(fd, "r", encoding="utf-8") as fh:
+                    require_private_entry(snap_path, os.fstat(fh.fileno()), stat.S_ISREG)
                     data = json.load(fh)
                 if not isinstance(data, dict):
                     continue
