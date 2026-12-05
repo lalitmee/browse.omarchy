@@ -674,6 +674,7 @@ PanelWindow {
         active: Boolean(t.active),
         windowFocused: Boolean(t.windowFocused),
         incognito: Boolean(t.incognito),
+        favIconUrl: String(t.favIconUrl || ""),
         sourceKind: "tab",
         sourceLabel: badgeParts.join(" · "),
         parameterized: false,

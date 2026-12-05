@@ -48,6 +48,7 @@ async function collectTabsSnapshot() {
       incognito: Boolean(t.incognito),
       audible: Boolean(t.audible),
       windowFocused: focusedWindowIds.has(t.windowId),
+      favIconUrl: (typeof t.favIconUrl === "string" && t.favIconUrl.length <= 32768 && /^(https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,)/i.test(t.favIconUrl)) ? t.favIconUrl : "",
       lastAccessed: typeof t.lastAccessed === "number" ? t.lastAccessed : 0
     }));
 

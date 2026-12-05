@@ -83,7 +83,20 @@ Item {
     return "BM"
   }
 
+  function computeFaviconSource(rawEntry, rawUrl) {
+    var fav = (rawEntry && typeof rawEntry.favIconUrl === "string") ? rawEntry.favIconUrl.trim() : ""
+    if (/^(https?:\/\/|data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,)/i.test(fav)) {
+      return fav
+    }
+    var host = extractHost(rawUrl)
+    if (host !== "") {
+      return "https://www.google.com/s2/favicons?domain=" + encodeURIComponent(host) + "&sz=64"
+    }
+    return ""
+  }
+
   readonly property string monogram: computeMonogram(row.url, row.title, row.sourceId)
+  readonly property string faviconSource: computeFaviconSource(row.entry, row.url)
   readonly property string displaySourceLabel: row.sourceLabel.length > 0
     ? row.sourceLabel
     : (row.sourceKind === "global" ? "Global" : row.sourceId)
@@ -142,8 +155,23 @@ Item {
         ? Util.alpha(Commons.Color.menu.selectedText, 0.45)
         : Util.alpha(row.badgeAccent, 0.28)
 
+      Image {
+        id: faviconImage
+        anchors.centerIn: parent
+        width: Style.space(18)
+        height: Style.space(18)
+        source: row.faviconSource
+        visible: status === Image.Ready
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        cache: true
+        smooth: true
+        mipmap: true
+      }
+
       PlainText {
         anchors.centerIn: parent
+        visible: faviconImage.status !== Image.Ready
         text: row.monogram
         color: row.selected
           ? Commons.Color.menu.selectedText

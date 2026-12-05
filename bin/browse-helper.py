@@ -1676,6 +1676,7 @@ def cmd_list_tabs(args: argparse.Namespace) -> int:
                         "incognito": bool(t.get("incognito")),
                         "audible": bool(t.get("audible")),
                         "windowFocused": bool(t.get("windowFocused")),
+                        "favIconUrl": str(t.get("favIconUrl") or ""),
                         "lastAccessed": float(t.get("lastAccessed") or 0),
                     })
             except Exception:
