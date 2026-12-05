@@ -432,25 +432,45 @@ def _find_mozilla_places(base_dirs: list[Path], fallback_pattern: Path) -> tuple
     return str(best), True
 
 
+def _find_chromium_bookmarks(browser_dir: Path) -> tuple[Path, bool]:
+    default_dir = browser_dir / "Default"
+    for filename in ("Bookmarks", "AccountBookmarks"):
+        candidate = default_dir / filename
+        if candidate.is_file():
+            return candidate, True
+
+    if browser_dir.is_dir():
+        for profile_dir in sorted(browser_dir.glob("Profile *")):
+            if not profile_dir.is_dir():
+                continue
+            for filename in ("Bookmarks", "AccountBookmarks"):
+                candidate = profile_dir / filename
+                if candidate.is_file():
+                    return candidate, True
+
+    return default_dir / "Bookmarks", False
+
+
 def discover_bookmark_sources() -> list[dict[str, Any]]:
     config_home = get_xdg_config_home()
     home_dir = get_home_dir()
 
     chromium_defs = [
-        ("brave", "Brave", config_home / "BraveSoftware" / "Brave-Browser" / "Default" / "Bookmarks"),
-        ("vivaldi", "Vivaldi", config_home / "vivaldi" / "Default" / "Bookmarks"),
-        ("google-chrome", "Google Chrome", config_home / "google-chrome" / "Default" / "Bookmarks"),
-        ("chromium", "Chromium", config_home / "chromium" / "Default" / "Bookmarks"),
+        ("brave", "Brave", config_home / "BraveSoftware" / "Brave-Browser"),
+        ("vivaldi", "Vivaldi", config_home / "vivaldi"),
+        ("google-chrome", "Google Chrome", config_home / "google-chrome"),
+        ("chromium", "Chromium", config_home / "chromium"),
     ]
 
     sources: list[dict[str, Any]] = []
-    for source_id, label, bookmark_path in chromium_defs:
+    for source_id, label, browser_dir in chromium_defs:
+        bookmark_path, found = _find_chromium_bookmarks(browser_dir)
         sources.append(
             {
                 "id": source_id,
                 "label": label,
                 "path": str(bookmark_path),
-                "found": bookmark_path.is_file(),
+                "found": found,
                 "kind": "chromium-json",
             }
         )

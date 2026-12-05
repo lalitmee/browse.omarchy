@@ -164,6 +164,10 @@ class BrowseHelperTests(unittest.TestCase):
             brave_bookmarks.parent.mkdir(parents=True)
             brave_bookmarks.write_text('{"roots": {}}', encoding="utf-8")
 
+            chrome_account_bookmarks = config_home / "google-chrome" / "Default" / "AccountBookmarks"
+            chrome_account_bookmarks.parent.mkdir(parents=True)
+            chrome_account_bookmarks.write_text('{"roots": {}}', encoding="utf-8")
+
             ff_places = home / ".mozilla" / "firefox" / "abcd1234.default-release" / "places.sqlite"
             ff_places.parent.mkdir(parents=True)
             ff_places.write_bytes(b"")
@@ -188,7 +192,8 @@ class BrowseHelperTests(unittest.TestCase):
             self.assertFalse(sources["vivaldi"]["found"])
             self.assertEqual(sources["vivaldi"]["kind"], "chromium-json")
 
-            self.assertFalse(sources["google-chrome"]["found"])
+            self.assertTrue(sources["google-chrome"]["found"])
+            self.assertEqual(sources["google-chrome"]["path"], str(chrome_account_bookmarks))
             self.assertFalse(sources["chromium"]["found"])
 
             self.assertTrue(sources["firefox"]["found"])
