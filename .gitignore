@@ -224,3 +224,6 @@ __marimo__/
 
 # Internal agent specs & plans (store in ai-brain instead)
 docs/superpowers/
+
+# Chrome Web Store upload bundles
+/browse-omarchy-tab-bridge-cws*.zip
