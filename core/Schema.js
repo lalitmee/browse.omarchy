@@ -9,6 +9,7 @@ var KNOWN_SYNC_BROWSERS = [
   "zen"
 ];
 var WINDOW_SIZES = ["compact", "standard", "large"];
+var FONT_SIZES = ["compact", "standard", "large", "xlarge"];
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -150,6 +151,8 @@ function normalizeConfig(raw) {
     : 100;
   var rawWindowSize = typeof src.windowSize === "string" ? src.windowSize.trim().toLowerCase() : "";
   var windowSize = WINDOW_SIZES.indexOf(rawWindowSize) !== -1 ? rawWindowSize : "standard";
+  var rawFontSize = typeof src.fontSize === "string" ? src.fontSize.trim().toLowerCase() : "";
+  var fontSize = FONT_SIZES.indexOf(rawFontSize) !== -1 ? rawFontSize : "standard";
 
   return {
     version: SCHEMA_VERSION,
@@ -158,6 +161,7 @@ function normalizeConfig(raw) {
     syncBrowsers: normalizeSyncBrowsers(src.syncBrowsers),
     deduplicateUrls: typeof src.deduplicateUrls === "boolean" ? src.deduplicateUrls : true,
     windowSize: windowSize,
+    fontSize: fontSize,
     liveInputSuggestions: typeof src.liveInputSuggestions === "boolean" ? src.liveInputSuggestions : true,
     externalBookmarkFiles: normalizeStringArray(src.externalBookmarkFiles),
     maxResults: maxResults

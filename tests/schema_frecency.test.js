@@ -114,6 +114,14 @@ test("Schema.normalizeConfig supplies Spec 5.5 defaults and preserves valid over
   assert.equal(sized.windowSize, "large");
   assert.equal(sized.liveInputSuggestions, false);
   assert.equal(Schema.normalizeConfig({ windowSize: "huge" }).windowSize, "standard");
+
+  assert.equal(invalid.fontSize, "standard");
+  const fontSized = Schema.normalizeConfig({ fontSize: " LARGE " });
+  assert.equal(fontSized.fontSize, "large");
+  assert.equal(Schema.normalizeConfig({ fontSize: "xlarge" }).fontSize, "xlarge");
+  assert.equal(Schema.normalizeConfig({ fontSize: "compact" }).fontSize, "compact");
+  assert.equal(Schema.normalizeConfig({ fontSize: "tiny" }).fontSize, "standard");
+  assert.equal(Schema.normalizeConfig({ fontSize: 14 }).fontSize, "standard");
 });
 
 test("Schema.validateBookmarkInput validates required fields, URL safety, and prompt defaults", () => {

@@ -9,6 +9,13 @@ Rectangle {
   property string filter: ""
   property string placeholder: "Filter actions…"
   property int selectedIndex: 0
+  property var fontTokens: ({
+    caption: Style.font.caption,
+    body: Style.font.body,
+    subtitle: Style.font.subtitle,
+    title: Style.font.title
+  })
+  property real fontScale: 1.0
 
   signal actionTriggered(string actionId)
   signal closed()
@@ -134,7 +141,7 @@ Rectangle {
       readonly property string itemTitle: modelData && modelData.title ? String(modelData.title) : ""
 
       width: ListView.view.width
-      height: Style.space(34) + (newSection ? Style.space(9) : 0)
+      height: Style.space(Math.round(34 * Math.max(1, panel.fontScale))) + (newSection ? Style.space(9) : 0)
 
       Rectangle {
         visible: actionDelegate.newSection
@@ -150,7 +157,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: Style.space(34)
+        height: Style.space(Math.round(34 * Math.max(1, panel.fontScale)))
         radius: Style.cornerRadius
         color: actionDelegate.isSelected ? Commons.Color.menu.selectedBackground : "transparent"
         border.width: actionDelegate.isSelected ? Math.max(1, Style.space(1)) : 0
@@ -177,7 +184,7 @@ Rectangle {
             : (actionDelegate.isSelected ? Commons.Color.menu.selectedText : Commons.Color.menu.text)
           opacity: 0.8
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: panel.fontTokens.body
         }
 
         Row {
@@ -208,7 +215,7 @@ Rectangle {
                 color: actionDelegate.isSelected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
                 opacity: 0.8
                 font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+                font.pixelSize: panel.fontTokens.caption
               }
             }
           }
@@ -225,7 +232,7 @@ Rectangle {
             ? Commons.Color.urgent
             : (actionDelegate.isSelected ? Commons.Color.menu.selectedText : Commons.Color.menu.text)
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.body
+          font.pixelSize: panel.fontTokens.body
           font.weight: actionDelegate.isSelected ? Font.Medium : Font.Normal
         }
 
@@ -251,7 +258,7 @@ Rectangle {
     color: Commons.Color.menu.text
     opacity: 0.5
     font.family: Style.font.menuFamily
-    font.pixelSize: Style.font.caption
+    font.pixelSize: panel.fontTokens.caption
   }
 
   Rectangle {
@@ -281,7 +288,7 @@ Rectangle {
       opacity: panel.filter ? 1.0 : 0.45
       elide: Text.ElideLeft
       font.family: Style.font.menuFamily
-      font.pixelSize: Style.font.body
+      font.pixelSize: panel.fontTokens.body
     }
   }
 }

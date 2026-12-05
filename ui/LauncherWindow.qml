@@ -157,6 +157,17 @@ PanelWindow {
   readonly property int targetHeightPx: window.windowSizeSetting === "compact" ? 520 : (window.windowSizeSetting === "large" ? 720 : 620)
   readonly property int cardWidth: Math.min(Style.space(window.targetWidthPx), Math.max(Style.space(320), window.width - Style.space(48)))
   readonly property int cardHeight: Math.min(Style.space(window.targetHeightPx), Math.max(Style.space(280), window.height - Style.gapsOut * 2))
+  readonly property string fontSizeSetting: String(window.currentConfig.fontSize || "standard")
+  readonly property real fontScale: window.fontSizeSetting === "compact"
+    ? 0.9
+    : (window.fontSizeSetting === "large" ? 1.15 : (window.fontSizeSetting === "xlarge" ? 1.3 : 1.0))
+  readonly property var fontTokens: ({
+    caption: Math.max(8, Math.round(Style.font.caption * window.fontScale)),
+    body: Math.max(8, Math.round(Style.font.body * window.fontScale)),
+    subtitle: Math.max(8, Math.round(Style.font.subtitle * window.fontScale)),
+    title: Math.max(8, Math.round(Style.font.title * window.fontScale)),
+    heading: Math.max(8, Math.round(Style.font.heading * window.fontScale))
+  })
 
   property var viewState: ViewState.createState()
   readonly property string activeView: window.viewState.view
@@ -1596,7 +1607,7 @@ PanelWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        height: Style.space(54)
+        height: Style.space(Math.round(54 * Math.max(1, window.fontScale)))
 
         Row {
           id: headerLeft
@@ -1633,7 +1644,7 @@ PanelWindow {
               text: "Tabs"
               color: Commons.Color.accent
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: window.fontTokens.caption
               font.weight: Font.DemiBold
             }
           }
@@ -1657,7 +1668,7 @@ PanelWindow {
               text: window.promptEntry ? String(window.promptEntry.title || "") : ""
               color: Commons.Color.accent
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: window.fontTokens.caption
               font.weight: Font.DemiBold
             }
           }
@@ -1699,7 +1710,7 @@ PanelWindow {
               text: strings.t("search.sourceLabel", "Source: %1").replace("%1", window.activeSourceLabel)
               color: window.sourceFilter !== "all" ? Commons.Color.accent : Commons.Color.menu.text
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: window.fontTokens.caption
               font.weight: window.sourceFilter !== "all" ? Font.DemiBold : Font.Normal
             }
 
@@ -1747,7 +1758,7 @@ PanelWindow {
                 : strings.t("search.browserLabel", "Browser: %1").replace("%1", window.activeBrowserLabel)
               color: window.sessionBrowserOverride !== "default" ? Commons.Color.accent : Commons.Color.menu.text
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: window.fontTokens.caption
               font.weight: window.sessionBrowserOverride !== "default" ? Font.DemiBold : Font.Normal
             }
 
@@ -1781,7 +1792,7 @@ PanelWindow {
               color: Commons.Color.menu.text
               opacity: 0.8
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: window.fontTokens.caption
             }
 
             MouseArea {
@@ -1817,7 +1828,7 @@ PanelWindow {
             color: Commons.Color.menu.text
             opacity: 0.45
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.title
+            font.pixelSize: window.fontTokens.title
           }
 
           TextInput {
@@ -1828,7 +1839,7 @@ PanelWindow {
             selectionColor: Util.alpha(Commons.Color.accent, 0.35)
             selectedTextColor: Commons.Color.menu.text
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.title
+            font.pixelSize: window.fontTokens.title
             clip: true
             selectByMouse: true
             focus: true
@@ -1920,7 +1931,7 @@ PanelWindow {
             : (window.promptExpandedUrl !== "" ? Commons.Color.accent : Commons.Color.menu.text)
           opacity: window.promptExpandedUrl !== "" || window.promptEmptyPulse ? 0.95 : 0.65
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: window.fontTokens.caption
           font.weight: Font.DemiBold
         }
 
@@ -1936,7 +1947,7 @@ PanelWindow {
           color: Commons.Color.menu.text
           opacity: window.promptExpandedUrl !== "" ? 0.9 : 0.45
           font.family: Style.font.family
-          font.pixelSize: Style.font.caption
+          font.pixelSize: window.fontTokens.caption
         }
 
         Rectangle {
@@ -1968,7 +1979,7 @@ PanelWindow {
           text: window.errorBannerText
           color: Commons.Color.urgent
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: window.fontTokens.caption
         }
 
         PlainText {
@@ -1979,7 +1990,7 @@ PanelWindow {
           text: "^O"
           color: Commons.Color.urgent
           font.family: Style.font.family
-          font.pixelSize: Style.font.caption
+          font.pixelSize: window.fontTokens.caption
           font.weight: Font.DemiBold
         }
 
@@ -2037,6 +2048,8 @@ PanelWindow {
             ResultRow {
               id: resultRow
               width: rowDelegate.width
+              fontTokens: window.fontTokens
+              fontScale: window.fontScale
               index: rowDelegate.index
               entry: rowDelegate.modelData ? rowDelegate.modelData.entry : null
               title: rowDelegate.modelData
@@ -2089,7 +2102,7 @@ PanelWindow {
               : strings.t("search.emptyTitle", "No matching bookmarks")
             color: Commons.Color.menu.text
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.title
+            font.pixelSize: window.fontTokens.title
             font.weight: Font.Medium
           }
 
@@ -2105,7 +2118,7 @@ PanelWindow {
             color: Commons.Color.menu.text
             opacity: 0.6
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.body
+            font.pixelSize: window.fontTokens.body
           }
         }
 
@@ -2131,6 +2144,8 @@ PanelWindow {
             ResultRow {
               id: promptResultRow
               width: promptRowDelegate.width
+              fontTokens: window.fontTokens
+              fontScale: window.fontScale
               index: promptRowDelegate.index
               entry: promptRowDelegate.modelData ? promptRowDelegate.modelData.entry : null
               title: promptRowDelegate.modelData
@@ -2162,6 +2177,8 @@ PanelWindow {
         id: confirmBar
         visible: window.confirmDeleteOpen && window.activeView === "search"
         z: 15
+        fontTokens: window.fontTokens
+        fontScale: window.fontScale
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: footerBar.top
@@ -2186,7 +2203,7 @@ PanelWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: Style.space(38)
+        height: Style.space(Math.round(38 * Math.max(1, window.fontScale)))
         color: Util.alpha(Commons.Color.menu.text, 0.04)
 
         Rectangle {
@@ -2216,7 +2233,7 @@ PanelWindow {
             : (window.statusNotice !== "" ? Commons.Color.accent : Commons.Color.menu.text)
           opacity: window.statusNotice !== "" ? 0.95 : 0.6
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: window.fontTokens.caption
         }
 
         Row {
@@ -2253,7 +2270,7 @@ PanelWindow {
             color: Commons.Color.menu.text
             opacity: 0.6
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: window.fontTokens.caption
           }
         }
       }
@@ -2263,6 +2280,8 @@ PanelWindow {
         id: actionPanel
         visible: window.actionPanelOpen && window.activeView === "search"
         z: 20
+        fontTokens: window.fontTokens
+        fontScale: window.fontScale
         anchors.right: parent.right
         anchors.rightMargin: Style.space(12)
         anchors.bottom: footerBar.top
@@ -2289,6 +2308,8 @@ PanelWindow {
       anchors.rightMargin: card.borderRight
       openers: window.sync ? window.sync.openers : []
       translations: strings
+      fontTokens: window.fontTokens
+      fontScale: window.fontScale
 
       onSaved: function(index, entry) {
         if (!window.store) return
@@ -2320,6 +2341,8 @@ PanelWindow {
       openers: window.sync ? window.sync.openers : []
       bookmarkSources: window.sync ? window.sync.bookmarkSources : []
       translations: strings
+      fontTokens: window.fontTokens
+      fontScale: window.fontScale
 
       onCompleted: function(result) {
         if (window.store) {
@@ -2349,6 +2372,8 @@ PanelWindow {
       store: window.store
       sync: window.sync
       translations: strings
+      fontTokens: window.fontTokens
+      fontScale: window.fontScale
 
       onBackRequested: window.handleEscape()
 

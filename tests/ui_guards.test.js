@@ -236,3 +236,31 @@ test("Task 8 pushed views expose expected properties, methods, signals, and Plai
   assert.match(settingsView, /\bPlainText\s*\{/, "SettingsView.qml must use PlainText");
   assert.match(settingsView, /\bCommons\.Translations\b/, "SettingsView.qml must use Commons.Translations");
 });
+
+test("all ui/*.qml views scale typography via fontTokens and SettingsView exposes fontSize controls", () => {
+  const launcher = stripComments(fs.readFileSync(path.join(UI_DIR, "LauncherWindow.qml"), "utf8"));
+  assert.match(launcher, /\bfontSizeSetting\b/, "LauncherWindow.qml must expose fontSizeSetting");
+  assert.match(launcher, /\bfontScale\b/, "LauncherWindow.qml must expose fontScale");
+  assert.match(launcher, /\bfontTokens\b/, "LauncherWindow.qml must expose fontTokens");
+
+  const settingsView = stripComments(fs.readFileSync(path.join(UI_DIR, "SettingsView.qml"), "utf8"));
+  assert.match(settingsView, /\bfontSizeOptions\b/, "SettingsView.qml must expose fontSizeOptions");
+  assert.match(settingsView, /\bfunction\s+setFontSize\s*\(/, "SettingsView.qml must expose setFontSize()");
+  assert.match(settingsView, /\bfunction\s+stepFontSize\s*\(/, "SettingsView.qml must expose stepFontSize()");
+  assert.match(settingsView, /\bfontSizeGroup\b/, "SettingsView.qml must define fontSizeGroup");
+
+  const files = collectQmlFiles(UI_DIR);
+  for (const filePath of files) {
+    const base = path.basename(filePath);
+    if (base === "PlainText.qml") {
+      continue;
+    }
+    const code = stripComments(fs.readFileSync(filePath, "utf8"));
+    const directFontHits = code.match(/font\.pixelSize\s*:\s*Style\.font\./g) || [];
+    assert.equal(
+      directFontHits.length,
+      0,
+      `${base} should bind font.pixelSize to fontTokens.* instead of Style.font.*`
+    );
+  }
+});

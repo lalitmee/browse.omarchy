@@ -8,6 +8,13 @@ FocusScope {
 
   property var openers: []
   property var translations: null
+  property var fontTokens: ({
+    caption: Style.font.caption,
+    body: Style.font.body,
+    subtitle: Style.font.subtitle,
+    title: Style.font.title
+  })
+  property real fontScale: 1.0
   property string mode: "create"
   property int editIndex: -1
   property string selectedBrowser: "default"
@@ -356,7 +363,7 @@ FocusScope {
         text: form.tr("form.back", "\u2190 Back (Esc)")
         color: Commons.Color.menu.text
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: form.fontTokens.caption
         font.weight: Font.Medium
       }
 
@@ -378,7 +385,7 @@ FocusScope {
       text: form.modeHeading()
       color: Commons.Color.menu.text
       font.family: Style.font.menuFamily
-      font.pixelSize: Style.font.title
+      font.pixelSize: form.fontTokens.title
       font.weight: Font.DemiBold
     }
   }
@@ -440,7 +447,7 @@ FocusScope {
             text: form.errorMessage
             color: Commons.Color.urgent
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.body
+            font.pixelSize: form.fontTokens.body
             font.weight: Font.Medium
           }
         }
@@ -455,14 +462,14 @@ FocusScope {
             color: Commons.Color.menu.text
             opacity: 0.85
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: form.fontTokens.caption
             font.weight: Font.DemiBold
           }
 
           Rectangle {
             id: titleBox
             width: parent.width
-            height: Style.space(34)
+            height: Style.space(Math.round(34 * Math.max(1, form.fontScale)))
             radius: Style.cornerRadius
             color: Util.alpha(Commons.Color.menu.text, titleInput.activeFocus ? 0.09 : 0.05)
             border.width: Math.max(1, Style.space(1))
@@ -493,7 +500,7 @@ FocusScope {
               color: Commons.Color.menu.text
               opacity: 0.42
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: form.fontTokens.body
             }
 
             TextInput {
@@ -506,7 +513,7 @@ FocusScope {
               selectionColor: Util.alpha(Commons.Color.accent, 0.35)
               selectedTextColor: Commons.Color.menu.text
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: form.fontTokens.body
               clip: true
               selectByMouse: true
               activeFocusOnTab: true
@@ -540,7 +547,7 @@ FocusScope {
               color: Commons.Color.menu.text
               opacity: 0.85
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: form.fontTokens.caption
               font.weight: Font.DemiBold
             }
 
@@ -573,7 +580,7 @@ FocusScope {
                 text: form.tr("form.insertInput", "+ Insert {input}")
                 color: Commons.Color.accent
                 font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+                font.pixelSize: form.fontTokens.caption
                 font.weight: Font.Medium
               }
 
@@ -592,7 +599,7 @@ FocusScope {
           Rectangle {
             id: urlBox
             width: parent.width
-            height: Style.space(34)
+            height: Style.space(Math.round(34 * Math.max(1, form.fontScale)))
             radius: Style.cornerRadius
             color: Util.alpha(Commons.Color.menu.text, urlInput.activeFocus ? 0.09 : 0.05)
             border.width: Math.max(1, Style.space(1))
@@ -623,7 +630,7 @@ FocusScope {
               color: Commons.Color.menu.text
               opacity: 0.42
               font.family: Style.font.family
-              font.pixelSize: Style.font.body
+              font.pixelSize: form.fontTokens.body
             }
 
             TextInput {
@@ -636,7 +643,7 @@ FocusScope {
               selectionColor: Util.alpha(Commons.Color.accent, 0.35)
               selectedTextColor: Commons.Color.menu.text
               font.family: Style.font.family
-              font.pixelSize: Style.font.body
+              font.pixelSize: form.fontTokens.body
               clip: true
               selectByMouse: true
               activeFocusOnTab: true
@@ -669,14 +676,14 @@ FocusScope {
             color: Commons.Color.menu.text
             opacity: 0.85
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: form.fontTokens.caption
             font.weight: Font.DemiBold
           }
 
           Rectangle {
             id: promptBox
             width: parent.width
-            height: Style.space(34)
+            height: Style.space(Math.round(34 * Math.max(1, form.fontScale)))
             radius: Style.cornerRadius
             color: Util.alpha(Commons.Color.menu.text, promptInput.activeFocus ? 0.09 : 0.05)
             border.width: Math.max(1, Style.space(1))
@@ -707,7 +714,7 @@ FocusScope {
               color: Commons.Color.menu.text
               opacity: 0.42
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: form.fontTokens.body
             }
 
             TextInput {
@@ -720,7 +727,7 @@ FocusScope {
               selectionColor: Util.alpha(Commons.Color.accent, 0.35)
               selectedTextColor: Commons.Color.menu.text
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: form.fontTokens.body
               clip: true
               selectByMouse: true
               activeFocusOnTab: true
@@ -745,7 +752,7 @@ FocusScope {
             color: Commons.Color.menu.text
             opacity: 0.85
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: form.fontTokens.caption
             font.weight: Font.DemiBold
           }
 
@@ -807,7 +814,7 @@ FocusScope {
                     text: browserPill.pillName
                     color: browserPill.isChosen ? Commons.Color.menu.selectedText : Commons.Color.menu.text
                     font.family: Style.font.menuFamily
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: form.fontTokens.caption
                     font.weight: browserPill.isChosen ? Font.DemiBold : Font.Normal
                   }
 
@@ -841,14 +848,14 @@ FocusScope {
               color: Commons.Color.menu.text
               opacity: 0.85
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: form.fontTokens.caption
               font.weight: Font.DemiBold
             }
 
             Rectangle {
               id: aliasBox
               width: parent.width
-              height: Style.space(34)
+              height: Style.space(Math.round(34 * Math.max(1, form.fontScale)))
               radius: Style.cornerRadius
               color: Util.alpha(Commons.Color.menu.text, aliasInput.activeFocus ? 0.09 : 0.05)
               border.width: Math.max(1, Style.space(1))
@@ -879,7 +886,7 @@ FocusScope {
                 color: Commons.Color.menu.text
                 opacity: 0.42
                 font.family: Style.font.family
-                font.pixelSize: Style.font.body
+                font.pixelSize: form.fontTokens.body
               }
 
               TextInput {
@@ -892,7 +899,7 @@ FocusScope {
                 selectionColor: Util.alpha(Commons.Color.accent, 0.35)
                 selectedTextColor: Commons.Color.menu.text
                 font.family: Style.font.family
-                font.pixelSize: Style.font.body
+                font.pixelSize: form.fontTokens.body
                 clip: true
                 selectByMouse: true
                 activeFocusOnTab: true
@@ -917,14 +924,14 @@ FocusScope {
               color: Commons.Color.menu.text
               opacity: 0.85
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: form.fontTokens.caption
               font.weight: Font.DemiBold
             }
 
             Rectangle {
               id: tagsBox
               width: parent.width
-              height: Style.space(34)
+              height: Style.space(Math.round(34 * Math.max(1, form.fontScale)))
               radius: Style.cornerRadius
               color: Util.alpha(Commons.Color.menu.text, tagsInput.activeFocus ? 0.09 : 0.05)
               border.width: Math.max(1, Style.space(1))
@@ -955,7 +962,7 @@ FocusScope {
                 color: Commons.Color.menu.text
                 opacity: 0.42
                 font.family: Style.font.menuFamily
-                font.pixelSize: Style.font.body
+                font.pixelSize: form.fontTokens.body
               }
 
               TextInput {
@@ -968,7 +975,7 @@ FocusScope {
                 selectionColor: Util.alpha(Commons.Color.accent, 0.35)
                 selectedTextColor: Commons.Color.menu.text
                 font.family: Style.font.menuFamily
-                font.pixelSize: Style.font.body
+                font.pixelSize: form.fontTokens.body
                 clip: true
                 selectByMouse: true
                 activeFocusOnTab: true
@@ -1038,7 +1045,7 @@ FocusScope {
           color: Commons.Color.menu.text
           opacity: 0.85
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: form.fontTokens.caption
         }
 
         MouseArea {
@@ -1085,7 +1092,7 @@ FocusScope {
           text: form.tr("form.hintCancel", "Esc Cancel")
           color: Commons.Color.menu.text
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: form.fontTokens.caption
         }
 
         MouseArea {
@@ -1123,7 +1130,7 @@ FocusScope {
           text: form.tr("form.hintSave", "^\u21B5 Save")
           color: Commons.Color.accent
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: form.fontTokens.caption
           font.weight: Font.DemiBold
         }
 

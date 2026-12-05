@@ -10,6 +10,13 @@ FocusScope {
   property var store: null
   property var sync: null
   property var translations: null
+  property var fontTokens: ({
+    caption: Style.font.caption,
+    body: Style.font.body,
+    subtitle: Style.font.subtitle,
+    title: Style.font.title
+  })
+  property real fontScale: 1.0
   property string externalPathError: ""
 
   readonly property var currentConfig: {
@@ -185,6 +192,35 @@ FocusScope {
     view.setWindowSize(opts[nextIdx].id)
   }
 
+  readonly property var fontSizeOptions: [
+    { id: "compact", label: "Compact (0.9\u00d7)" },
+    { id: "standard", label: "Standard (1.0\u00d7)" },
+    { id: "large", label: "Large (1.15\u00d7)" },
+    { id: "xlarge", label: "Extra Large (1.3\u00d7)" }
+  ]
+
+  function setFontSize(sizeId) {
+    var sz = String(sizeId || "").trim().toLowerCase()
+    if (sz !== "compact" && sz !== "standard" && sz !== "large" && sz !== "xlarge") return
+    var nextCfg = view._cloneConfig()
+    nextCfg.fontSize = sz
+    view._commitConfig(nextCfg)
+  }
+
+  function stepFontSize(delta) {
+    var opts = view.fontSizeOptions
+    var current = String(view.currentConfig.fontSize || "standard")
+    var idx = 1
+    for (var i = 0; i < opts.length; i++) {
+      if (opts[i].id === current) {
+        idx = i
+        break
+      }
+    }
+    var nextIdx = (idx + delta + opts.length) % opts.length
+    view.setFontSize(opts[nextIdx].id)
+  }
+
   function toggleLiveSuggestions() {
     var nextCfg = view._cloneConfig()
     nextCfg.liveInputSuggestions = !(nextCfg.liveInputSuggestions !== false)
@@ -280,7 +316,7 @@ FocusScope {
         list.push(syncItem)
       }
     }
-    list.push(dedupeRow, liveSuggestRow, windowSizeGroup)
+    list.push(dedupeRow, liveSuggestRow, windowSizeGroup, fontSizeGroup)
     for (var j = 0; j < externalFilesRepeater.count; j++) {
       var extItem = externalFilesRepeater.itemAt(j)
       if (extItem && extItem.visible && extItem.enabled) {
@@ -356,6 +392,20 @@ FocusScope {
       }
       if (key === Qt.Key_Right || key === Qt.Key_Down || key === Qt.Key_Space) {
         view.stepWindowSize(1)
+        return true
+      }
+      if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+        return view.moveFocus(1)
+      }
+    }
+
+    if (fontSizeGroup.activeFocus && !ctrl && !alt && !meta) {
+      if (key === Qt.Key_Left || key === Qt.Key_Up) {
+        view.stepFontSize(-1)
+        return true
+      }
+      if (key === Qt.Key_Right || key === Qt.Key_Down || key === Qt.Key_Space) {
+        view.stepFontSize(1)
         return true
       }
       if (key === Qt.Key_Return || key === Qt.Key_Enter) {
@@ -484,7 +534,7 @@ FocusScope {
         text: view.tr("settings.back", "\u2190 Back (Esc)")
         color: Commons.Color.menu.text
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: view.fontTokens.caption
         font.weight: Font.Medium
       }
 
@@ -506,7 +556,7 @@ FocusScope {
       text: view.tr("settings.title", "Settings")
       color: Commons.Color.menu.text
       font.family: Style.font.menuFamily
-      font.pixelSize: Style.font.title
+      font.pixelSize: view.fontTokens.title
       font.weight: Font.DemiBold
     }
 
@@ -529,7 +579,7 @@ FocusScope {
         text: "Syncing\u2026"
         color: Commons.Color.accent
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: view.fontTokens.caption
       }
     }
   }
@@ -590,7 +640,7 @@ FocusScope {
             text: view.configErrorText
             color: Commons.Color.urgent
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: view.fontTokens.caption
           }
         }
 
@@ -605,7 +655,7 @@ FocusScope {
             color: Commons.Color.menu.text
             opacity: 0.88
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: view.fontTokens.caption
             font.weight: Font.DemiBold
           }
 
@@ -667,7 +717,7 @@ FocusScope {
                     text: openerPill.pillName
                     color: openerPill.isChosen ? Commons.Color.menu.selectedText : Commons.Color.menu.text
                     font.family: Style.font.menuFamily
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: view.fontTokens.caption
                     font.weight: openerPill.isChosen ? Font.DemiBold : Font.Normal
                   }
 
@@ -698,7 +748,7 @@ FocusScope {
             color: Commons.Color.menu.text
             opacity: 0.88
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: view.fontTokens.caption
             font.weight: Font.DemiBold
           }
 
@@ -757,7 +807,7 @@ FocusScope {
                     text: syncRow.sourceLabel
                     color: Commons.Color.menu.text
                     font.family: Style.font.menuFamily
-                    font.pixelSize: Style.font.body
+                    font.pixelSize: view.fontTokens.body
                     font.weight: syncRow.isEnabled ? Font.Medium : Font.Normal
                   }
 
@@ -771,7 +821,7 @@ FocusScope {
                     color: syncRow.isFound ? Commons.Color.accent : Commons.Color.menu.text
                     opacity: syncRow.isFound ? 0.9 : 0.55
                     font.family: Style.font.family
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: view.fontTokens.caption
                   }
 
                   Rectangle {
@@ -868,7 +918,7 @@ FocusScope {
             text: view.tr("settings.deduplicateUrls", "Deduplicate Identical URLs")
             color: Commons.Color.menu.text
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.body
+            font.pixelSize: view.fontTokens.body
           }
 
           Rectangle {
@@ -962,7 +1012,7 @@ FocusScope {
             text: view.tr("settings.liveSuggestions", "Live {input} Suggestions")
             color: Commons.Color.menu.text
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.body
+            font.pixelSize: view.fontTokens.body
           }
 
           Rectangle {
@@ -1032,7 +1082,7 @@ FocusScope {
             color: Commons.Color.menu.text
             opacity: 0.88
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: view.fontTokens.caption
             font.weight: Font.DemiBold
           }
 
@@ -1084,7 +1134,7 @@ FocusScope {
                     text: wsPill.sizeLabel
                     color: wsPill.isSelected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
                     font.family: Style.font.menuFamily
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: view.fontTokens.caption
                     font.weight: wsPill.isSelected ? Font.DemiBold : Font.Normal
                   }
 
@@ -1104,6 +1154,89 @@ FocusScope {
           }
         }
 
+        // Font Size
+        Column {
+          width: parent.width
+          spacing: Style.space(7)
+
+          PlainText {
+            width: parent.width
+            text: view.tr("settings.fontSize", "Font Size")
+            color: Commons.Color.menu.text
+            opacity: 0.88
+            font.family: Style.font.menuFamily
+            font.pixelSize: view.fontTokens.caption
+            font.weight: Font.DemiBold
+          }
+
+          FocusScope {
+            id: fontSizeGroup
+            width: parent.width
+            implicitHeight: fontSizeFlow.implicitHeight
+            height: implicitHeight
+            activeFocusOnTab: true
+            onActiveFocusChanged: if (activeFocus) view.ensureVisible(fontSizeGroup)
+
+            Flow {
+              id: fontSizeFlow
+              width: parent.width
+              spacing: Style.space(6)
+
+              Repeater {
+                model: view.fontSizeOptions
+                delegate: Rectangle {
+                  id: fsPill
+                  required property var modelData
+                  readonly property string sizeId: modelData && modelData.id ? String(modelData.id) : "standard"
+                  readonly property string sizeLabel: modelData && modelData.label ? String(modelData.label) : sizeId
+                  readonly property bool isSelected: String(view.currentConfig.fontSize || "standard") === sizeId
+
+                  width: Math.min(fsPillText.implicitWidth + Style.space(20), fontSizeFlow.width)
+                  height: Math.max(Style.space(28), fsPillText.implicitHeight + Style.space(10))
+                  radius: Style.cornerRadius
+                  color: isSelected
+                    ? Commons.Color.menu.selectedBackground
+                    : (fsMouse.containsMouse ? Util.alpha(Commons.Color.menu.text, 0.08) : Util.alpha(Commons.Color.menu.text, 0.04))
+                  border.width: Math.max(1, Style.space(1))
+                  border.color: fontSizeGroup.activeFocus && isSelected
+                    ? Commons.Color.accent
+                    : (isSelected ? Commons.Color.menu.selectedText : Util.alpha(Commons.Color.menu.text, 0.16))
+
+                  Behavior on color {
+                    ColorAnimation {
+                      duration: Style.duration(80)
+                      easing.type: Easing.OutCubic
+                    }
+                  }
+
+                  PlainText {
+                    id: fsPillText
+                    anchors.centerIn: parent
+                    width: parent.width - Style.space(12)
+                    horizontalAlignment: Text.AlignHCenter
+                    text: fsPill.sizeLabel
+                    color: fsPill.isSelected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
+                    font.family: Style.font.menuFamily
+                    font.pixelSize: view.fontTokens.caption
+                    font.weight: fsPill.isSelected ? Font.DemiBold : Font.Normal
+                  }
+
+                  MouseArea {
+                    id: fsMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                      view.setFontSize(fsPill.sizeId)
+                      fontSizeGroup.forceActiveFocus()
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
         // External Bookmark Files
         Column {
           width: parent.width
@@ -1115,7 +1248,7 @@ FocusScope {
             color: Commons.Color.menu.text
             opacity: 0.88
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: view.fontTokens.caption
             font.weight: Font.DemiBold
           }
 
@@ -1126,7 +1259,7 @@ FocusScope {
             color: Commons.Color.menu.text
             opacity: 0.55
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: view.fontTokens.caption
           }
 
           Column {
@@ -1167,7 +1300,7 @@ FocusScope {
                   text: extFileRow.modelData
                   color: Commons.Color.menu.text
                   font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: view.fontTokens.caption
                 }
 
                 Rectangle {
@@ -1192,7 +1325,7 @@ FocusScope {
                       : Commons.Color.menu.text
                     opacity: (removeMouse.containsMouse || extFileRow.activeFocus) ? 1.0 : 0.65
                     font.family: Style.font.family
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: view.fontTokens.caption
                   }
 
                   MouseArea {
@@ -1245,7 +1378,7 @@ FocusScope {
                 color: Commons.Color.menu.text
                 opacity: 0.42
                 font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+                font.pixelSize: view.fontTokens.caption
               }
 
               TextInput {
@@ -1258,7 +1391,7 @@ FocusScope {
                 selectionColor: Util.alpha(Commons.Color.accent, 0.35)
                 selectedTextColor: Commons.Color.menu.text
                 font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+                font.pixelSize: view.fontTokens.caption
                 clip: true
                 selectByMouse: true
                 activeFocusOnTab: true
@@ -1302,7 +1435,7 @@ FocusScope {
                 text: "+ Add"
                 color: Commons.Color.accent
                 font.family: Style.font.menuFamily
-                font.pixelSize: Style.font.caption
+                font.pixelSize: view.fontTokens.caption
                 font.weight: Font.DemiBold
               }
 
@@ -1322,7 +1455,7 @@ FocusScope {
             text: view.externalPathError
             color: Commons.Color.urgent
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.caption
+            font.pixelSize: view.fontTokens.caption
           }
         }
 
@@ -1360,7 +1493,7 @@ FocusScope {
               text: view.tr("settings.rerunOnboarding", "Re-run Onboarding")
               color: Commons.Color.menu.text
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: view.fontTokens.caption
               font.weight: Font.Medium
             }
 
@@ -1402,7 +1535,7 @@ FocusScope {
               text: view.tr("settings.refreshSync", "Refresh Browser Sync (^R)")
               color: Commons.Color.accent
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: view.fontTokens.caption
               font.weight: Font.Medium
             }
 
@@ -1444,7 +1577,7 @@ FocusScope {
               text: view.tr("settings.openRawConfig", "Open Raw Config (^O)")
               color: Commons.Color.menu.text
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.caption
+              font.pixelSize: view.fontTokens.caption
               font.weight: Font.Medium
             }
 
@@ -1487,7 +1620,7 @@ FocusScope {
       color: Commons.Color.menu.text
       opacity: 0.55
       font.family: Style.font.menuFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: view.fontTokens.caption
     }
 
     PlainText {
@@ -1499,7 +1632,7 @@ FocusScope {
       color: Commons.Color.menu.text
       opacity: 0.55
       font.family: Style.font.menuFamily
-      font.pixelSize: Style.font.caption
+      font.pixelSize: view.fontTokens.caption
     }
   }
 }

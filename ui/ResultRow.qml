@@ -19,6 +19,13 @@ Item {
   property bool isSection: false
   property bool selected: false
   property int shortcutNumber: 0
+  property var fontTokens: ({
+    caption: Style.font.caption,
+    body: Style.font.body,
+    subtitle: Style.font.subtitle,
+    title: Style.font.title
+  })
+  property real fontScale: 1.0
 
   signal clicked(int index)
   signal hovered(int index)
@@ -107,7 +114,9 @@ Item {
       : (row.sourceKind === "external" ? Commons.Color.menu.text : Commons.Color.muted))
 
   width: ListView.view ? ListView.view.width : Style.space(520)
-  height: row.isSection ? (row.title.length > 0 ? Style.space(28) : Style.space(6)) : Style.space(48)
+  height: row.isSection
+    ? (row.title.length > 0 ? Style.space(Math.round(28 * Math.max(1, row.fontScale))) : Style.space(6))
+    : Style.space(Math.round(48 * Math.max(1, row.fontScale)))
 
   PlainText {
     visible: row.isSection && row.title.length > 0
@@ -121,7 +130,7 @@ Item {
     color: Commons.Color.menu.text
     opacity: 0.55
     font.family: Style.font.menuFamily
-    font.pixelSize: Style.font.caption
+    font.pixelSize: row.fontTokens.caption
     font.weight: Font.DemiBold
   }
 
@@ -177,7 +186,7 @@ Item {
           ? Commons.Color.menu.selectedText
           : (row.sourceKind === "browser" ? Commons.Color.menu.text : row.badgeAccent)
         font.family: Style.font.family
-        font.pixelSize: Style.font.caption
+        font.pixelSize: row.fontTokens.caption
         font.weight: Font.DemiBold
       }
     }
@@ -207,7 +216,7 @@ Item {
           text: "{input}"
           color: inputPill.pillAccent
           font.family: Style.font.family
-          font.pixelSize: Style.font.caption
+          font.pixelSize: row.fontTokens.caption
         }
       }
 
@@ -228,7 +237,7 @@ Item {
           color: row.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
           opacity: row.selected ? 0.9 : 0.75
           font.family: Style.font.family
-          font.pixelSize: Style.font.caption
+          font.pixelSize: row.fontTokens.caption
         }
       }
 
@@ -239,7 +248,7 @@ Item {
         color: row.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
         opacity: row.selected ? 0.85 : 0.55
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: row.fontTokens.caption
       }
 
       PlainText {
@@ -249,7 +258,7 @@ Item {
         color: row.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
         opacity: row.selected ? 0.75 : 0.45
         font.family: Style.font.family
-        font.pixelSize: Style.font.caption
+        font.pixelSize: row.fontTokens.caption
       }
     }
 
@@ -266,7 +275,7 @@ Item {
         text: row.title
         color: row.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.subtitle
+        font.pixelSize: row.fontTokens.subtitle
         font.weight: row.selected ? Font.DemiBold : Font.Medium
       }
 
@@ -277,7 +286,7 @@ Item {
         color: row.selected ? Commons.Color.menu.selectedText : Commons.Color.menu.text
         opacity: row.selected ? 0.8 : 0.55
         font.family: Style.font.family
-        font.pixelSize: Style.font.caption
+        font.pixelSize: row.fontTokens.caption
       }
     }
   }

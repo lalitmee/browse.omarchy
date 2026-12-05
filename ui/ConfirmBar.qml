@@ -8,6 +8,13 @@ Rectangle {
   property string confirmText: ""
   property string acceptLabel: "↵ Delete"
   property string cancelLabel: "Esc Cancel"
+  property var fontTokens: ({
+    caption: Style.font.caption,
+    body: Style.font.body,
+    subtitle: Style.font.subtitle,
+    title: Style.font.title
+  })
+  property real fontScale: 1.0
 
   signal accepted()
   signal cancelled()
@@ -72,7 +79,7 @@ Rectangle {
         text: confirmBar.cancelLabel
         color: Commons.Color.menu.text
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: confirmBar.fontTokens.caption
       }
 
       MouseArea {
@@ -109,7 +116,7 @@ Rectangle {
         text: confirmBar.acceptLabel
         color: Commons.Color.urgent
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: confirmBar.fontTokens.caption
         font.weight: Font.DemiBold
       }
 
@@ -145,7 +152,7 @@ Rectangle {
         text: "!"
         color: Commons.Color.urgent
         font.family: Style.font.family
-        font.pixelSize: Style.font.caption
+        font.pixelSize: confirmBar.fontTokens.caption
         font.weight: Font.Bold
       }
     }
@@ -157,7 +164,7 @@ Rectangle {
       text: confirmBar.confirmText
       color: Commons.Color.menu.text
       font.family: Style.font.menuFamily
-      font.pixelSize: Style.font.body
+      font.pixelSize: confirmBar.fontTokens.body
       font.weight: Font.Medium
     }
   }

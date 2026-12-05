@@ -9,6 +9,14 @@ FocusScope {
   property var openers: []
   property var bookmarkSources: []
   property var translations: null
+  property var fontTokens: ({
+    caption: Style.font.caption,
+    body: Style.font.body,
+    subtitle: Style.font.subtitle,
+    title: Style.font.title,
+    heading: Style.font.heading
+  })
+  property real fontScale: 1.0
   property string selectedBrowser: "system"
   property var selectedSyncBrowsers: ({})
   property bool includeStarters: true
@@ -355,7 +363,7 @@ FocusScope {
         text: view.tr("onboarding.title", "Welcome to browse.omarchy")
         color: Commons.Color.menu.text
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.heading
+        font.pixelSize: view.fontTokens.heading
         font.weight: Font.DemiBold
       }
 
@@ -367,7 +375,7 @@ FocusScope {
         color: Commons.Color.menu.text
         opacity: 0.65
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: view.fontTokens.caption
       }
     }
 
@@ -399,7 +407,7 @@ FocusScope {
         color: Commons.Color.menu.text
         opacity: 0.78
         font.family: Style.font.menuFamily
-        font.pixelSize: Style.font.caption
+        font.pixelSize: view.fontTokens.caption
       }
 
       MouseArea {
@@ -457,7 +465,7 @@ FocusScope {
             text: "1. " + view.tr("onboarding.defaultBrowserHeading", "Default Browser for Opening Links")
             color: Commons.Color.menu.text
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.body
+            font.pixelSize: view.fontTokens.body
             font.weight: Font.DemiBold
           }
 
@@ -544,7 +552,7 @@ FocusScope {
                       text: radioPill.pillName
                       color: radioPill.isChosen ? Commons.Color.menu.selectedText : Commons.Color.menu.text
                       font.family: Style.font.menuFamily
-                      font.pixelSize: Style.font.caption
+                      font.pixelSize: view.fontTokens.caption
                       font.weight: radioPill.isChosen ? Font.DemiBold : Font.Normal
                     }
                   }
@@ -576,7 +584,7 @@ FocusScope {
             text: "2. " + view.tr("onboarding.syncHeading", "Import Browser Bookmarks")
             color: Commons.Color.menu.text
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.body
+            font.pixelSize: view.fontTokens.body
             font.weight: Font.DemiBold
           }
 
@@ -649,7 +657,7 @@ FocusScope {
                       text: "\u2713"
                       color: Commons.Color.menu.background
                       font.family: Style.font.family
-                      font.pixelSize: Style.font.caption
+                      font.pixelSize: view.fontTokens.caption
                       font.weight: Font.Bold
                     }
                   }
@@ -663,7 +671,7 @@ FocusScope {
                     text: sourceRow.sourceLabel
                     color: Commons.Color.menu.text
                     font.family: Style.font.menuFamily
-                    font.pixelSize: Style.font.body
+                    font.pixelSize: view.fontTokens.body
                     font.weight: sourceRow.isChecked ? Font.Medium : Font.Normal
                   }
 
@@ -677,7 +685,7 @@ FocusScope {
                     color: sourceRow.isFound ? Commons.Color.accent : Commons.Color.menu.text
                     opacity: sourceRow.isFound ? 0.95 : 0.65
                     font.family: Style.font.family
-                    font.pixelSize: Style.font.caption
+                    font.pixelSize: view.fontTokens.caption
                   }
                 }
 
@@ -706,7 +714,7 @@ FocusScope {
             text: "3. Starter Quicklinks"
             color: Commons.Color.menu.text
             font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.body
+            font.pixelSize: view.fontTokens.body
             font.weight: Font.DemiBold
           }
 
@@ -753,7 +761,7 @@ FocusScope {
                 text: "\u2713"
                 color: Commons.Color.menu.background
                 font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+                font.pixelSize: view.fontTokens.caption
                 font.weight: Font.Bold
               }
             }
@@ -770,7 +778,7 @@ FocusScope {
               text: view.tr("onboarding.starterCheckbox", "Seed 30 starter search, Gmail, and Omarchy quicklinks")
               color: Commons.Color.menu.text
               font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
+              font.pixelSize: view.fontTokens.body
             }
 
             MouseArea {
@@ -839,7 +847,7 @@ FocusScope {
           text: view.tr("onboarding.hintSkip", "Esc Skip")
           color: Commons.Color.menu.text
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: view.fontTokens.caption
         }
 
         MouseArea {
@@ -877,7 +885,7 @@ FocusScope {
           text: view.tr("onboarding.hintFinish", "^\u21B5 Finish Setup")
           color: Commons.Color.accent
           font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.caption
+          font.pixelSize: view.fontTokens.caption
           font.weight: Font.DemiBold
         }
 

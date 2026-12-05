@@ -18,6 +18,33 @@ Global bookmark manager, parameterized web search launcher, and live browser tab
 - **Inline bookmark management:** Create (`^N`), edit or pin browser copies (`^E`), delete with confirmation (`^X`), copy URLs (`^Y`), open raw JSON in `omarchy-launch-editor` (`^O`), and configure sync sources (`^,`).
 - **First-run onboarding:** Automatically prompts on first launch to choose your default browser, select detected browser bookmark sources, and optionally seed 30 starter templates (web/dev search, Gmail search operators, and Omarchy links).
 
+## Screenshots
+
+### Unified Bookmark & Quicklink Search
+Fuzzy + alias + frecency ranking across global templates, synced browser bookmarks, and external bookmark files, with `Alt+1`–`Alt+9` quick-launch shortcuts.
+
+![Unified bookmark and quicklink search](assets/screenshot-search.png)
+
+### Parameterized `{input}` Search Prompt
+Selecting a `{input}` or `%s` template morphs the search bar into an inline query prompt with live URL-encoded preview, target browser indicator, and private/incognito launch (`⇧↵`).
+
+![Parameterized inline search prompt](assets/screenshot-prompt.png)
+
+### Live Browser Tabs Switcher (`^T`)
+Switch to open tabs across Brave, Vivaldi, Google Chrome, and Chromium and jump straight to the selected window and tab.
+
+![Live browser tabs switcher](assets/screenshot-tabs.png)
+
+### Inline Bookmark Creation & Editing (`^N` / `^E`)
+Create or edit global bookmarks, insert `{input}` placeholders, pick per-bookmark target browsers, and assign aliases or tags without leaving the overlay.
+
+![New bookmark form](assets/screenshot-form.png)
+
+### Settings (`^,`)
+Configure default browser, synced browser bookmark sources, deduplication, live `{input}` suggestions, `Window Size`, and `Font Size` presets.
+
+![Settings view](assets/screenshot-settings.png)
+
 ## Installation
 
 Install and enable the plugin using the Omarchy CLI:
@@ -148,6 +175,9 @@ All files follow XDG directories (legacy `~/.config/browse/` is never read or mo
     "zen": false
   },
   "deduplicateUrls": true,
+  "windowSize": "standard",
+  "fontSize": "standard",
+  "liveInputSuggestions": true,
   "externalBookmarkFiles": [],
   "maxResults": 100
 }
@@ -155,6 +185,8 @@ All files follow XDG directories (legacy `~/.config/browse/` is never read or mo
 
 - `defaultBrowser`: `"system"` delegates to `omarchy-launch-browser`, or specify an installed browser ID (e.g., `"brave"`, `"firefox"`, `"vivaldi"`). Launch precedence: session `^B` override > bookmark `browser` > `config.defaultBrowser`.
 - `deduplicateUrls`: When `true`, duplicate URLs resolve with priority `Global > External > Synced Browsers`.
+- `windowSize`: Overlay card preset — `"compact"` (`760×520`), `"standard"` (`920×620`), or `"large"` (`1080×720`).
+- `fontSize`: Plugin-local typography scale preset — `"compact"` (`0.9×`), `"standard"` (`1.0×`), `"large"` (`1.15×`), or `"xlarge"` (`1.3×`).
 
 ### `bookmarks.json`
 
