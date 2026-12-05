@@ -25,7 +25,7 @@
   "tabs.hintBookmarks": "^T Bookmarks",
   "tabs.hintRefresh": "^R Refresh",
   "tabs.emptyTitle": "No matching open tabs",
-  "tabs.emptyNoBridge": "Load the companion extension from extension/ in Brave, Vivaldi, or Chrome and run: browse tabs setup",
+  "tabs.emptyNoBridge": "See Browser Tabs Mode in the browse.omarchy README to set up the companion extension.",
   "tabs.count": {
     "one": "%1 tab",
     "other": "%1 tabs"

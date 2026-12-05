@@ -2113,7 +2113,7 @@ PanelWindow {
             text: window.activeView === "tabs"
               ? ((window.sync && Array.isArray(window.sync.connectedTabBrowsers) && window.sync.connectedTabBrowsers.length > 0)
                   ? strings.t("tabs.emptyFiltered", "No open tabs match your filter.")
-                  : strings.t("tabs.emptyNoBridge", "Load the companion extension from extension/ in Brave, Vivaldi, or Chrome and run: browse tabs setup"))
+                  : strings.t("tabs.emptyNoBridge", "See Browser Tabs Mode in the browse.omarchy README to set up the companion extension."))
               : strings.t("search.emptySubtitle", "Try another search or press ^N to create a bookmark.")
             color: Commons.Color.menu.text
             opacity: 0.6

@@ -139,17 +139,35 @@ IPC target `browse` also exposes `toggle()`, `newBookmark()`, `tabs()`, `show()`
 
 Switch between **Bookmarks** and **Tabs** inside the launcher with `^T` (or bind `browse:tabs` directly, e.g. `SUPER + ALT + T` in `~/.config/hypr/bindings.lua`).
 
-To stream live open tabs from Brave, Vivaldi, Google Chrome, or Chromium and jump straight to the selected browser window + tab:
+Live tabs in Brave, Vivaldi, Google Chrome, and Chromium require the optional companion extension. While Chrome Web Store review is pending, you can load the extension unpacked from its [pinned source](https://github.com/lalitmee/browse.omarchy/tree/c813350528be2fe6e400d98cf8ac9b1c5d964e79/extension).
 
-1. Install the native messaging host manifests:
+1. Run this in Bash to download the pinned GitHub source archive, check its SHA-256 digest, and extract the extension into a new directory. The last line prints the directory to select in your browser.
+
    ```bash
-   ~/.config/omarchy/plugins/lalitmee.browse/bin/browse tabs setup
+   (
+     set -e
+     revision=c813350528be2fe6e400d98cf8ac9b1c5d964e79
+     digest=71688aec4727f67c2d8252c209ee322162f482a0e7d04958a50a6b790417ec0b
+     archive=$(mktemp)
+     trap 'rm -- "$archive"' EXIT
+     curl -fsSL "https://codeload.github.com/lalitmee/browse.omarchy/tar.gz/$revision" -o "$archive"
+     printf '%s  %s\n' "$digest" "$archive" | sha256sum --check
+
+     extension_dir="${XDG_DATA_HOME:-$HOME/.local/share}/browse.omarchy/tab-bridge/$revision"
+     mkdir -p -- "$(dirname -- "$extension_dir")"
+     mkdir -- "$extension_dir"
+     tar -xzf "$archive" -C "$extension_dir" --strip-components=2 "browse.omarchy-$revision/extension"
+     printf '%s\n' "$extension_dir"
+   )
    ```
-2. In each browser (`brave://extensions`, `vivaldi://extensions`, or `chrome://extensions`), enable **Developer mode**, click **Load unpacked**, and select:
-   ```text
-   ~/.config/omarchy/plugins/lalitmee.browse/extension
+
+2. Install the native messaging host manifests from the installed plugin:
+
+   ```bash
+   "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/lalitmee.browse/bin/browse" tabs setup
    ```
-   (The unpacked extension carries a deterministic public key, so its extension ID `oaioheaiemcjmndoefminonblmnnbghn` matches automatically across all Chromium browsers.)
+
+3. Open `brave://extensions`, `vivaldi://extensions`, or `chrome://extensions` in the browser you want to connect. Enable **Developer mode**, click **Load unpacked**, and select the directory printed in step 1. The extension's public key gives it the ID `oaioheaiemcjmndoefminonblmnnbghn`, which matches the native host allowlist.
 
 ## Configuration & Storage
 
