@@ -123,7 +123,7 @@ export HOME="$TEST_HOME"
 export XDG_CONFIG_HOME="$TEST_XDG"
 
 reset_log
-add_out="$("$BROWSE_BIN" add "Docs" "https://omarchy.org/")"
+"$BROWSE_BIN" add "Docs" "https://omarchy.org/" >/dev/null
 [[ -f "$TEST_XDG/omarchy/browse/bookmarks.json" ]] || fail "bookmarks.json not created in XDG_CONFIG_HOME/omarchy/browse/"
 [[ ! -e "$TEST_HOME/.config/browse" ]] || fail "legacy ~/.config/browse must not be created"
 

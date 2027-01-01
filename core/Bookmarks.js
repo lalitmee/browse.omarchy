@@ -42,7 +42,7 @@ function normalizeUrlKey(url) {
 }
 
 function makeUnifiedEntry(fields) {
-  return {
+  var entry = {
     id: fields.id,
     title: fields.title,
     url: fields.url,
@@ -55,8 +55,10 @@ function makeUnifiedEntry(fields) {
     sourceLabel: fields.sourceLabel,
     sourceKind: fields.sourceKind,
     parameterized: fields.parameterized,
-    globalIndex: fields.globalIndex
+    globalIndex: fields.globalIndex,
   };
+  if (fields.container !== undefined) entry.container = fields.container;
+  return entry;
 }
 
 /**
@@ -80,12 +82,12 @@ function flattenChromiumBookmarks(rawJson, browserId, browserLabel, deps) {
     return [];
   }
 
-  var safeSourceId = (typeof browserId === "string" && browserId.trim() !== "")
-    ? browserId.trim()
-    : "chromium";
-  var safeSourceLabel = (typeof browserLabel === "string" && browserLabel.trim() !== "")
-    ? browserLabel.trim()
-    : safeSourceId;
+  var safeSourceId =
+    typeof browserId === "string" && browserId.trim() !== "" ? browserId.trim() : "chromium";
+  var safeSourceLabel =
+    typeof browserLabel === "string" && browserLabel.trim() !== ""
+      ? browserLabel.trim()
+      : safeSourceId;
 
   var entries = [];
 
@@ -117,21 +119,23 @@ function flattenChromiumBookmarks(rawJson, browserId, browserLabel, deps) {
     var title = rawTitle !== "" ? rawTitle : url;
     var parameterized = schema.hasInputPlaceholder(url);
 
-    entries.push(makeUnifiedEntry({
-      id: "browser:" + safeSourceId + ":" + entries.length,
-      title: title,
-      url: url,
-      prompt: parameterized ? DEFAULT_PROMPT : "",
-      browser: "default",
-      alias: "",
-      tags: [],
-      folder: folderParts.join(" / "),
-      sourceId: safeSourceId,
-      sourceLabel: safeSourceLabel,
-      sourceKind: "browser",
-      parameterized: parameterized,
-      globalIndex: -1
-    }));
+    entries.push(
+      makeUnifiedEntry({
+        id: "browser:" + safeSourceId + ":" + entries.length,
+        title: title,
+        url: url,
+        prompt: parameterized ? DEFAULT_PROMPT : "",
+        browser: "default",
+        alias: "",
+        tags: [],
+        folder: folderParts.join(" / "),
+        sourceId: safeSourceId,
+        sourceLabel: safeSourceLabel,
+        sourceKind: "browser",
+        parameterized: parameterized,
+        globalIndex: -1,
+      }),
+    );
   }
 
   var rootKeys = ["bookmark_bar", "other", "synced"];
@@ -152,7 +156,15 @@ function flattenChromiumBookmarks(rawJson, browserId, browserLabel, deps) {
   return entries;
 }
 
-function normalizeEntryForMerge(raw, kind, defaultSourceId, defaultSourceLabel, globalIndex, seq, schema) {
+function normalizeEntryForMerge(
+  raw,
+  kind,
+  defaultSourceId,
+  defaultSourceLabel,
+  globalIndex,
+  seq,
+  schema,
+) {
   if (!isPlainObject(raw)) {
     return null;
   }
@@ -167,11 +179,21 @@ function normalizeEntryForMerge(raw, kind, defaultSourceId, defaultSourceLabel, 
 
   var parameterized = schema.hasInputPlaceholder(url);
   var rawPrompt = typeof raw.prompt === "string" ? raw.prompt.trim() : "";
-  var prompt = rawPrompt !== ""
-    ? rawPrompt
-    : (parameterized ? DEFAULT_PROMPT : "");
+  var prompt = rawPrompt !== "" ? rawPrompt : parameterized ? DEFAULT_PROMPT : "";
   var rawBrowser = typeof raw.browser === "string" ? raw.browser.trim() : "";
   var browser = rawBrowser !== "" ? rawBrowser : "default";
+  var container = raw.container;
+  if (
+    container !== undefined &&
+    (browser !== "brave" ||
+      typeof container !== "string" ||
+      container.trim() === "" ||
+      container.length > 128 ||
+      container.split("").some(function (ch) {
+        return ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127;
+      }))
+  )
+    return null;
   var alias = typeof raw.alias === "string" ? raw.alias.trim() : "";
   var tags = normalizeStringArray(raw.tags);
   var folder = typeof raw.folder === "string" ? raw.folder.trim() : "";
@@ -202,6 +224,7 @@ function normalizeEntryForMerge(raw, kind, defaultSourceId, defaultSourceLabel, 
     url: url,
     prompt: prompt,
     browser: browser,
+    container: container === undefined ? undefined : container.trim(),
     alias: alias,
     tags: tags,
     folder: folder,
@@ -209,7 +232,7 @@ function normalizeEntryForMerge(raw, kind, defaultSourceId, defaultSourceLabel, 
     sourceLabel: sourceLabel,
     sourceKind: kind,
     parameterized: parameterized,
-    globalIndex: globalIndex
+    globalIndex: globalIndex,
   });
 }
 
@@ -242,14 +265,14 @@ function mergeBookmarks(options, maybeDeps) {
         defaultSourceLabel,
         gIndex,
         seq,
-        schema
+        schema,
       );
       seq += 1;
       if (!entry) {
         continue;
       }
       if (deduplicate) {
-        var urlKey = normalizeUrlKey(entry.url);
+        var urlKey = JSON.stringify([normalizeUrlKey(entry.url), entry.container || ""]);
         if (seenUrls[urlKey]) {
           continue;
         }
@@ -287,13 +310,14 @@ function sourceOptions(entries) {
         globalOption.count += 1;
       } else if (sourceId !== "" && sourceId !== "all") {
         if (!byId[sourceId]) {
-          var label = (typeof entry.sourceLabel === "string" && entry.sourceLabel.trim() !== "")
-            ? entry.sourceLabel.trim()
-            : sourceId;
+          var label =
+            typeof entry.sourceLabel === "string" && entry.sourceLabel.trim() !== ""
+              ? entry.sourceLabel.trim()
+              : sourceId;
           byId[sourceId] = {
             id: sourceId,
             label: label,
-            count: 0
+            count: 0,
           };
           otherList.push(byId[sourceId]);
         }
@@ -309,6 +333,6 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     flattenChromiumBookmarks: flattenChromiumBookmarks,
     mergeBookmarks: mergeBookmarks,
-    sourceOptions: sourceOptions
+    sourceOptions: sourceOptions,
   };
 }

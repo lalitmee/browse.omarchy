@@ -597,7 +597,7 @@ Item {
     syncProcess.running = true
   }
 
-  function launchUrl(url, browserId, isPrivate) {
+  function launchUrl(url, browserId, isPrivate, container) {
     if (!Schema.isSafeHttpUrl(url)) {
       var msg = "Blocked unsafe or invalid URL: " + String(url || "")
       sync.launchBlocked(String(url || ""), msg)
@@ -617,6 +617,7 @@ Item {
     if (isPrivate === true) {
       cmd.push("--private")
     }
+    if (typeof container === "string" && container !== "") cmd.push("--container", container)
     cmd.push("--url", cleanUrl)
 
     Quickshell.execDetached(cmd)

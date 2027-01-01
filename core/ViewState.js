@@ -14,12 +14,12 @@ function createState() {
     query: "",
     editorMode: "create",
     editorIndex: -1,
-    editorEntry: null
+    editorEntry: null,
   };
 }
 
 function cloneState(state) {
-  var base = (state && typeof state === "object") ? state : createState();
+  var base = state && typeof state === "object" ? state : createState();
   return {
     shown: Boolean(base.shown),
     view: typeof base.view === "string" && base.view !== "" ? base.view : "search",
@@ -30,16 +30,20 @@ function cloneState(state) {
     promptEntry: base.promptEntry || null,
     promptPrivate: Boolean(base.promptPrivate),
     promptQuery: typeof base.promptQuery === "string" ? base.promptQuery : "",
-    sessionBrowserOverride: (typeof base.sessionBrowserOverride === "string" && base.sessionBrowserOverride !== "")
-      ? base.sessionBrowserOverride
-      : "default",
-    sourceFilter: (typeof base.sourceFilter === "string" && base.sourceFilter !== "")
-      ? base.sourceFilter
-      : "all",
+    sessionBrowserOverride:
+      typeof base.sessionBrowserOverride === "string" && base.sessionBrowserOverride !== ""
+        ? base.sessionBrowserOverride
+        : "default",
+    sourceFilter:
+      typeof base.sourceFilter === "string" && base.sourceFilter !== "" ? base.sourceFilter : "all",
     query: typeof base.query === "string" ? base.query : "",
-    editorMode: (base.editorMode === "edit" || base.editorMode === "pin") ? base.editorMode : "create",
-    editorIndex: typeof base.editorIndex === "number" && isFinite(base.editorIndex) ? Math.floor(base.editorIndex) : -1,
-    editorEntry: base.editorEntry || null
+    editorMode:
+      base.editorMode === "edit" || base.editorMode === "pin" ? base.editorMode : "create",
+    editorIndex:
+      typeof base.editorIndex === "number" && isFinite(base.editorIndex)
+        ? Math.floor(base.editorIndex)
+        : -1,
+    editorEntry: base.editorEntry || null,
   };
 }
 
@@ -48,7 +52,7 @@ function cloneState(state) {
  * Always resets sessionBrowserOverride to "default" and routes to "onboarding" iff needsOnboarding === true.
  */
 function onShow(state, options) {
-  var opts = (options && typeof options === "object") ? options : {};
+  var opts = options && typeof options === "object" ? options : {};
   var next = cloneState(state);
 
   next.shown = true;
@@ -158,8 +162,8 @@ function openEditor(state, mode, index, entry) {
   next.confirmDeleteOpen = false;
   next.confirmTarget = null;
   next.view = "editor";
-  next.editorMode = (mode === "edit" || mode === "pin") ? mode : "create";
-  next.editorIndex = (typeof index === "number" && isFinite(index)) ? Math.floor(index) : -1;
+  next.editorMode = mode === "edit" || mode === "pin" ? mode : "create";
+  next.editorIndex = typeof index === "number" && isFinite(index) ? Math.floor(index) : -1;
   next.editorEntry = entry || null;
   return next;
 }
@@ -266,9 +270,12 @@ function unwindEscape(state) {
  */
 function openRawInEditor(state, explicitTarget, callbacks) {
   var current = cloneState(state);
-  var target = (typeof explicitTarget === "string" && explicitTarget !== "")
-    ? explicitTarget
-    : (current.view === "settings" ? "config" : "bookmarks");
+  var target =
+    typeof explicitTarget === "string" && explicitTarget !== ""
+      ? explicitTarget
+      : current.view === "settings"
+        ? "config"
+        : "bookmarks";
   var nextState = onHide(current);
   if (callbacks && typeof callbacks.hide === "function") {
     callbacks.hide();
@@ -278,7 +285,7 @@ function openRawInEditor(state, explicitTarget, callbacks) {
   }
   return {
     target: target,
-    state: nextState
+    state: nextState,
   };
 }
 
@@ -287,7 +294,7 @@ function openRawInEditor(state, explicitTarget, callbacks) {
  */
 function buildSessionBrowserOptions(openers) {
   var out = [{ id: "default", name: "Default" }];
-  var seen = { "default": true };
+  var seen = { default: true };
   var systemEntry = null;
   var list = Array.isArray(openers) ? openers : [];
 
@@ -303,7 +310,7 @@ function buildSessionBrowserOptions(openers) {
     seen[bid] = true;
     var opt = {
       id: bid,
-      name: (typeof item.name === "string" && item.name.trim() !== "") ? item.name.trim() : bid
+      name: typeof item.name === "string" && item.name.trim() !== "" ? item.name.trim() : bid,
     };
     if (bid === "system") {
       systemEntry = opt;
@@ -326,7 +333,7 @@ function cycleOption(currentId, options, delta) {
   if (list.length === 0) {
     return typeof currentId === "string" ? currentId : "";
   }
-  var step = (typeof delta === "number" && delta < 0) ? -1 : 1;
+  var step = typeof delta === "number" && delta < 0 ? -1 : 1;
   var idx = -1;
   for (var i = 0; i < list.length; i++) {
     if (list[i] && list[i].id === currentId) {
@@ -378,6 +385,6 @@ if (typeof module !== "undefined" && module.exports) {
     openRawInEditor: openRawInEditor,
     buildSessionBrowserOptions: buildSessionBrowserOptions,
     cycleOption: cycleOption,
-    resolveLaunchBrowser: resolveLaunchBrowser
+    resolveLaunchBrowser: resolveLaunchBrowser,
   };
 }

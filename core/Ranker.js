@@ -15,7 +15,17 @@ function isPlainObject(value) {
 }
 
 function isWordBoundaryChar(ch) {
-  return ch === " " || ch === ":" || ch === "/" || ch === "-" || ch === "_" || ch === "." || ch === "?" || ch === "&" || ch === "#";
+  return (
+    ch === " " ||
+    ch === ":" ||
+    ch === "/" ||
+    ch === "-" ||
+    ch === "_" ||
+    ch === "." ||
+    ch === "?" ||
+    ch === "&" ||
+    ch === "#"
+  );
 }
 
 /**
@@ -103,7 +113,7 @@ var ALIAS_WEIGHTS = {
   wordBoundary: 0,
   substring: 2200,
   fuzzyBase: 1400,
-  fuzzyCap: 400
+  fuzzyCap: 400,
 };
 
 var TITLE_WEIGHTS = {
@@ -112,7 +122,7 @@ var TITLE_WEIGHTS = {
   wordBoundary: 1800,
   substring: 1200,
   fuzzyBase: 400,
-  fuzzyCap: 400
+  fuzzyCap: 400,
 };
 
 var TAG_WEIGHTS = {
@@ -121,7 +131,7 @@ var TAG_WEIGHTS = {
   wordBoundary: 0,
   substring: 600,
   fuzzyBase: 250,
-  fuzzyCap: 250
+  fuzzyCap: 250,
 };
 
 var FOLDER_WEIGHTS = {
@@ -130,7 +140,7 @@ var FOLDER_WEIGHTS = {
   wordBoundary: 750,
   substring: 500,
   fuzzyBase: 200,
-  fuzzyCap: 200
+  fuzzyCap: 200,
 };
 
 function scoreUrl(term, url) {
@@ -198,7 +208,7 @@ function prepareEntry(entry) {
     title: typeof entry.title === "string" ? entry.title.trim().toLowerCase() : "",
     url: typeof entry.url === "string" ? entry.url.trim().toLowerCase() : "",
     folder: typeof entry.folder === "string" ? entry.folder.trim().toLowerCase() : "",
-    tags: tags
+    tags: tags,
   };
 }
 
@@ -249,14 +259,16 @@ function rankBookmarks(options, maybeDeps) {
   var opts = isPlainObject(options) ? options : {};
   var entries = Array.isArray(opts.entries) ? opts.entries : [];
   var query = typeof opts.query === "string" ? opts.query.trim().toLowerCase() : "";
-  var sourceFilter = (typeof opts.sourceFilter === "string" && opts.sourceFilter.trim() !== "")
-    ? opts.sourceFilter.trim()
-    : "all";
+  var sourceFilter =
+    typeof opts.sourceFilter === "string" && opts.sourceFilter.trim() !== ""
+      ? opts.sourceFilter.trim()
+      : "all";
   var frecencyMap = isPlainObject(opts.frecencyMap) ? opts.frecencyMap : {};
-  var nowMs = (typeof opts.nowMs === "number" && isFinite(opts.nowMs)) ? opts.nowMs : Date.now();
-  var maxResults = (typeof opts.maxResults === "number" && isFinite(opts.maxResults) && opts.maxResults >= 0)
-    ? Math.floor(opts.maxResults)
-    : 100;
+  var nowMs = typeof opts.nowMs === "number" && isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+  var maxResults =
+    typeof opts.maxResults === "number" && isFinite(opts.maxResults) && opts.maxResults >= 0
+      ? Math.floor(opts.maxResults)
+      : 100;
 
   var frecency = resolveFrecency(maybeDeps || opts.deps);
   var scored = [];
@@ -280,13 +292,13 @@ function rankBookmarks(options, maybeDeps) {
     }
 
     var frecencyEntry = typeof entry.url === "string" ? frecencyMap[entry.url] : null;
-    var frecencyBoost = (frecency && frecencyEntry) ? frecency.score(frecencyEntry, nowMs) : 0;
+    var frecencyBoost = frecency && frecencyEntry ? frecency.score(frecencyEntry, nowMs) : 0;
 
     scored.push({
       entry: entry,
       totalScore: matchScore + frecencyBoost,
       kindOrder: sourceKindPriority(entry.sourceKind),
-      index: i
+      index: i,
     });
   }
 
@@ -309,12 +321,12 @@ function rankBookmarks(options, maybeDeps) {
 
   return {
     items: items,
-    totalMatched: totalMatched
+    totalMatched: totalMatched,
   };
 }
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
-    rankBookmarks: rankBookmarks
+    rankBookmarks: rankBookmarks,
   };
 }

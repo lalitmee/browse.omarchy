@@ -46,6 +46,7 @@ function extractBraceBlocks(source, startRegex) {
   const flags = startRegex.flags.includes("g") ? startRegex.flags : `${startRegex.flags}g`;
   const re = new RegExp(startRegex.source, flags);
   let match;
+  // biome-ignore lint/suspicious/noAssignInExpressions: RegExp.exec advances the global match cursor.
   while ((match = re.exec(source)) !== null) {
     const braceStart = source.indexOf("{", match.index);
     if (braceStart === -1) {
@@ -102,8 +103,16 @@ test("ui/PlainText.qml hardcodes textFormat: Text.PlainText and elide: Text.Elid
   assert.ok(fs.existsSync(plainPath), "ui/PlainText.qml must exist");
   const code = stripComments(fs.readFileSync(plainPath, "utf8"));
   assert.match(code, /\bText\s*\{/, "PlainText.qml must wrap Text");
-  assert.match(code, /\btextFormat:\s*Text\.PlainText\b/, "PlainText.qml must set textFormat: Text.PlainText");
-  assert.match(code, /\belide:\s*Text\.ElideRight\b/, "PlainText.qml must set elide: Text.ElideRight");
+  assert.match(
+    code,
+    /\btextFormat:\s*Text\.PlainText\b/,
+    "PlainText.qml must set textFormat: Text.PlainText",
+  );
+  assert.match(
+    code,
+    /\belide:\s*Text\.ElideRight\b/,
+    "PlainText.qml must set elide: Text.ElideRight",
+  );
 });
 
 test("all ui/*.qml files enforce PlainText / Text.PlainText, Style.duration(), and qualified qs.Commons as Commons", () => {
@@ -117,17 +126,13 @@ test("all ui/*.qml files enforce PlainText / Text.PlainText, Style.duration(), a
 
     // 1. Text safety guard: outside PlainText.qml, any <Text or Text { block must set textFormat: Text.PlainText
     if (path.basename(filePath) !== "PlainText.qml") {
-      assert.equal(
-        /<Text\b/.test(code),
-        false,
-        `${rel} must not use <Text> markup tags`
-      );
+      assert.equal(/<Text\b/.test(code), false, `${rel} must not use <Text> markup tags`);
       const textBlocks = extractBraceBlocks(code, /(?<![A-Za-z0-9_.])Text\s*\{/);
       for (const block of textBlocks) {
         assert.match(
           block,
           /\btextFormat:\s*Text\.PlainText\b/,
-          `${rel} contains a Text { ... } block without textFormat: Text.PlainText`
+          `${rel} contains a Text { ... } block without textFormat: Text.PlainText`,
         );
       }
     }
@@ -135,7 +140,7 @@ test("all ui/*.qml files enforce PlainText / Text.PlainText, Style.duration(), a
     // 2. Animation guard: NumberAnimation / Behavior / ColorAnimation / PropertyAnimation must use Style.duration(...)
     const animBlocks = extractBraceBlocks(
       code,
-      /(?<![A-Za-z0-9_.])(?:NumberAnimation|ColorAnimation|PropertyAnimation|Behavior)\b[^;{]*\{/
+      /(?<![A-Za-z0-9_.])(?:NumberAnimation|ColorAnimation|PropertyAnimation|Behavior)\b[^;{]*\{/,
     );
     for (const block of animBlocks) {
       const bareDurationMatches = [...block.matchAll(/\bduration\s*:\s*([^\s;}\n]+)/g)];
@@ -144,12 +149,12 @@ test("all ui/*.qml files enforce PlainText / Text.PlainText, Style.duration(), a
         assert.equal(
           /^\d+(?:\.\d+)?$/.test(expr),
           false,
-          `${rel} uses bare numeric duration: ${expr} instead of Style.duration(...)`
+          `${rel} uses bare numeric duration: ${expr} instead of Style.duration(...)`,
         );
         assert.match(
           expr,
           /^Style\.duration\(/,
-          `${rel} animation duration must use Style.duration(...), found: ${expr}`
+          `${rel} animation duration must use Style.duration(...), found: ${expr}`,
         );
       }
     }
@@ -159,13 +164,13 @@ test("all ui/*.qml files enforce PlainText / Text.PlainText, Style.duration(), a
       assert.match(
         code,
         /^\s*import\s+qs\.Commons\s+as\s+Commons\b/m,
-        `${rel} references Color and must import qs.Commons as Commons`
+        `${rel} references Color and must import qs.Commons as Commons`,
       );
       const bareColorMatches = code.match(/(?<!Commons\.)(?<![A-Za-z0-9_.])Color\./g);
       assert.equal(
         bareColorMatches,
         null,
-        `${rel} must qualify Color as Commons.Color (Qt 6.12 defines its own Color type)`
+        `${rel} must qualify Color as Commons.Color (Qt 6.12 defines its own Color type)`,
       );
     }
 
@@ -174,7 +179,7 @@ test("all ui/*.qml files enforce PlainText / Text.PlainText, Style.duration(), a
       assert.match(
         code,
         /^\s*import\s+qs\.Commons\s+as\s+Commons\b/m,
-        `${rel} imports qs.Commons and uses Color; must also import qs.Commons as Commons`
+        `${rel} imports qs.Commons and uses Color; must also import qs.Commons as Commons`,
       );
     }
   }
@@ -183,58 +188,160 @@ test("all ui/*.qml files enforce PlainText / Text.PlainText, Style.duration(), a
 test("Task 7 components expose expected properties, signals, and PlainText usage", () => {
   const resultRow = stripComments(fs.readFileSync(path.join(UI_DIR, "ResultRow.qml"), "utf8"));
   for (const prop of ["title", "url", "alias", "sourceLabel", "parameterized", "selected"]) {
-    assert.match(resultRow, new RegExp(`\\bproperty\\s+[^\\n]*\\b${prop}\\b`), `ResultRow.qml missing property: ${prop}`);
+    assert.match(
+      resultRow,
+      new RegExp(`\\bproperty\\s+[^\\n]*\\b${prop}\\b`),
+      `ResultRow.qml missing property: ${prop}`,
+    );
   }
   assert.match(resultRow, /\bPlainText\s*\{/, "ResultRow.qml must use PlainText");
-  assert.match(resultRow, /\bCommons\.Color\.menu\.selectedBackground\b/, "ResultRow.qml must use Commons.Color.menu.selectedBackground");
-  assert.match(resultRow, /\bCommons\.Color\.menu\.selectedText\b/, "ResultRow.qml must use Commons.Color.menu.selectedText");
+  assert.match(
+    resultRow,
+    /\bCommons\.Color\.menu\.selectedBackground\b/,
+    "ResultRow.qml must use Commons.Color.menu.selectedBackground",
+  );
+  assert.match(
+    resultRow,
+    /\bCommons\.Color\.menu\.selectedText\b/,
+    "ResultRow.qml must use Commons.Color.menu.selectedText",
+  );
 
   const confirmBar = stripComments(fs.readFileSync(path.join(UI_DIR, "ConfirmBar.qml"), "utf8"));
-  assert.match(confirmBar, /\bproperty\s+string\s+confirmText\b/, "ConfirmBar.qml missing property: confirmText");
+  assert.match(
+    confirmBar,
+    /\bproperty\s+string\s+confirmText\b/,
+    "ConfirmBar.qml missing property: confirmText",
+  );
   assert.match(confirmBar, /\bsignal\s+accepted\s*\(/, "ConfirmBar.qml missing signal: accepted()");
-  assert.match(confirmBar, /\bsignal\s+cancelled\s*\(/, "ConfirmBar.qml missing signal: cancelled()");
+  assert.match(
+    confirmBar,
+    /\bsignal\s+cancelled\s*\(/,
+    "ConfirmBar.qml missing signal: cancelled()",
+  );
   assert.match(confirmBar, /\bPlainText\s*\{/, "ConfirmBar.qml must use PlainText");
 
   const actionPanel = stripComments(fs.readFileSync(path.join(UI_DIR, "ActionPanel.qml"), "utf8"));
-  assert.match(actionPanel, /\bproperty\s+var\s+actions\b/, "ActionPanel.qml missing property: actions");
-  assert.match(actionPanel, /\bsignal\s+actionTriggered\s*\(\s*string\s+actionId\s*\)/, "ActionPanel.qml missing signal: actionTriggered(actionId)");
+  assert.match(
+    actionPanel,
+    /\bproperty\s+var\s+actions\b/,
+    "ActionPanel.qml missing property: actions",
+  );
+  assert.match(
+    actionPanel,
+    /\bsignal\s+actionTriggered\s*\(\s*string\s+actionId\s*\)/,
+    "ActionPanel.qml missing signal: actionTriggered(actionId)",
+  );
   assert.match(actionPanel, /\bsignal\s+closed\s*\(/, "ActionPanel.qml missing signal: closed()");
   assert.match(actionPanel, /\bPlainText\s*\{/, "ActionPanel.qml must use PlainText");
 });
 
 test("Task 8 pushed views expose expected properties, methods, signals, and PlainText usage", () => {
-  const quicklinkForm = stripComments(fs.readFileSync(path.join(UI_DIR, "QuicklinkForm.qml"), "utf8"));
+  const quicklinkForm = stripComments(
+    fs.readFileSync(path.join(UI_DIR, "QuicklinkForm.qml"), "utf8"),
+  );
   for (const fn of ["loadForCreate", "loadForEdit", "loadForPinCopy"]) {
-    assert.match(quicklinkForm, new RegExp(`\\bfunction\\s+${fn}\\s*\\(`), `QuicklinkForm.qml missing method: ${fn}()`);
+    assert.match(
+      quicklinkForm,
+      new RegExp(`\\bfunction\\s+${fn}\\s*\\(`),
+      `QuicklinkForm.qml missing method: ${fn}()`,
+    );
   }
   assert.match(
     quicklinkForm,
     /\bsignal\s+saved\s*\(\s*int\s+index\s*,\s*var\s+entry\s*\)/,
-    "QuicklinkForm.qml missing signal: saved(int index, var entry)"
+    "QuicklinkForm.qml missing signal: saved(int index, var entry)",
   );
-  assert.match(quicklinkForm, /\bsignal\s+editRawRequested\s*\(/, "QuicklinkForm.qml missing signal: editRawRequested()");
-  assert.match(quicklinkForm, /\bsignal\s+cancelled\s*\(/, "QuicklinkForm.qml missing signal: cancelled()");
-  assert.match(quicklinkForm, /\bSchema\.validateBookmarkInput\s*\(/, "QuicklinkForm.qml must use Schema.validateBookmarkInput()");
-  assert.match(quicklinkForm, /\bSchema\.hasInputPlaceholder\s*\(/, "QuicklinkForm.qml must use Schema.hasInputPlaceholder()");
+  assert.match(
+    quicklinkForm,
+    /\bsignal\s+editRawRequested\s*\(/,
+    "QuicklinkForm.qml missing signal: editRawRequested()",
+  );
+  assert.match(
+    quicklinkForm,
+    /\bsignal\s+cancelled\s*\(/,
+    "QuicklinkForm.qml missing signal: cancelled()",
+  );
+  assert.match(
+    quicklinkForm,
+    /\bSchema\.validateBookmarkInput\s*\(/,
+    "QuicklinkForm.qml must use Schema.validateBookmarkInput()",
+  );
+  assert.match(
+    quicklinkForm,
+    /\bSchema\.hasInputPlaceholder\s*\(/,
+    "QuicklinkForm.qml must use Schema.hasInputPlaceholder()",
+  );
   assert.match(quicklinkForm, /\bPlainText\s*\{/, "QuicklinkForm.qml must use PlainText");
-  assert.match(quicklinkForm, /\bCommons\.Translations\b/, "QuicklinkForm.qml must use Commons.Translations");
+  assert.match(
+    quicklinkForm,
+    /\bCommons\.Translations\b/,
+    "QuicklinkForm.qml must use Commons.Translations",
+  );
 
-  const onboardingView = stripComments(fs.readFileSync(path.join(UI_DIR, "OnboardingView.qml"), "utf8"));
-  assert.match(onboardingView, /\bfunction\s+open\s*\(/, "OnboardingView.qml missing method: open(openers, bookmarkSources)");
-  assert.match(onboardingView, /\bsignal\s+completed\s*\(\s*var\s+result\s*\)/, "OnboardingView.qml missing signal: completed(var result)");
-  assert.match(onboardingView, /\bsignal\s+skipped\s*\(/, "OnboardingView.qml missing signal: skipped()");
+  const onboardingView = stripComments(
+    fs.readFileSync(path.join(UI_DIR, "OnboardingView.qml"), "utf8"),
+  );
+  assert.match(
+    onboardingView,
+    /\bfunction\s+open\s*\(/,
+    "OnboardingView.qml missing method: open(openers, bookmarkSources)",
+  );
+  assert.match(
+    onboardingView,
+    /\bsignal\s+completed\s*\(\s*var\s+result\s*\)/,
+    "OnboardingView.qml missing signal: completed(var result)",
+  );
+  assert.match(
+    onboardingView,
+    /\bsignal\s+skipped\s*\(/,
+    "OnboardingView.qml missing signal: skipped()",
+  );
   assert.match(onboardingView, /\bPlainText\s*\{/, "OnboardingView.qml must use PlainText");
-  assert.match(onboardingView, /\bCommons\.Translations\b/, "OnboardingView.qml must use Commons.Translations");
+  assert.match(
+    onboardingView,
+    /\bCommons\.Translations\b/,
+    "OnboardingView.qml must use Commons.Translations",
+  );
 
-  const settingsView = stripComments(fs.readFileSync(path.join(UI_DIR, "SettingsView.qml"), "utf8"));
-  assert.match(settingsView, /\bproperty\s+var\s+store\b/, "SettingsView.qml missing property: store");
-  assert.match(settingsView, /\bproperty\s+var\s+sync\b/, "SettingsView.qml missing property: sync");
-  assert.match(settingsView, /\bsignal\s+backRequested\s*\(/, "SettingsView.qml missing signal: backRequested()");
-  assert.match(settingsView, /\bsignal\s+rerunOnboardingRequested\s*\(/, "SettingsView.qml missing signal: rerunOnboardingRequested()");
-  assert.match(settingsView, /\bsignal\s+refreshSyncRequested\s*\(/, "SettingsView.qml missing signal: refreshSyncRequested()");
-  assert.match(settingsView, /\bsignal\s+editRawConfigRequested\s*\(/, "SettingsView.qml missing signal: editRawConfigRequested()");
+  const settingsView = stripComments(
+    fs.readFileSync(path.join(UI_DIR, "SettingsView.qml"), "utf8"),
+  );
+  assert.match(
+    settingsView,
+    /\bproperty\s+var\s+store\b/,
+    "SettingsView.qml missing property: store",
+  );
+  assert.match(
+    settingsView,
+    /\bproperty\s+var\s+sync\b/,
+    "SettingsView.qml missing property: sync",
+  );
+  assert.match(
+    settingsView,
+    /\bsignal\s+backRequested\s*\(/,
+    "SettingsView.qml missing signal: backRequested()",
+  );
+  assert.match(
+    settingsView,
+    /\bsignal\s+rerunOnboardingRequested\s*\(/,
+    "SettingsView.qml missing signal: rerunOnboardingRequested()",
+  );
+  assert.match(
+    settingsView,
+    /\bsignal\s+refreshSyncRequested\s*\(/,
+    "SettingsView.qml missing signal: refreshSyncRequested()",
+  );
+  assert.match(
+    settingsView,
+    /\bsignal\s+editRawConfigRequested\s*\(/,
+    "SettingsView.qml missing signal: editRawConfigRequested()",
+  );
   assert.match(settingsView, /\bPlainText\s*\{/, "SettingsView.qml must use PlainText");
-  assert.match(settingsView, /\bCommons\.Translations\b/, "SettingsView.qml must use Commons.Translations");
+  assert.match(
+    settingsView,
+    /\bCommons\.Translations\b/,
+    "SettingsView.qml must use Commons.Translations",
+  );
 });
 
 test("all ui/*.qml views scale typography via fontTokens and SettingsView exposes fontSize controls", () => {
@@ -243,10 +350,20 @@ test("all ui/*.qml views scale typography via fontTokens and SettingsView expose
   assert.match(launcher, /\bfontScale\b/, "LauncherWindow.qml must expose fontScale");
   assert.match(launcher, /\bfontTokens\b/, "LauncherWindow.qml must expose fontTokens");
 
-  const settingsView = stripComments(fs.readFileSync(path.join(UI_DIR, "SettingsView.qml"), "utf8"));
+  const settingsView = stripComments(
+    fs.readFileSync(path.join(UI_DIR, "SettingsView.qml"), "utf8"),
+  );
   assert.match(settingsView, /\bfontSizeOptions\b/, "SettingsView.qml must expose fontSizeOptions");
-  assert.match(settingsView, /\bfunction\s+setFontSize\s*\(/, "SettingsView.qml must expose setFontSize()");
-  assert.match(settingsView, /\bfunction\s+stepFontSize\s*\(/, "SettingsView.qml must expose stepFontSize()");
+  assert.match(
+    settingsView,
+    /\bfunction\s+setFontSize\s*\(/,
+    "SettingsView.qml must expose setFontSize()",
+  );
+  assert.match(
+    settingsView,
+    /\bfunction\s+stepFontSize\s*\(/,
+    "SettingsView.qml must expose stepFontSize()",
+  );
   assert.match(settingsView, /\bfontSizeGroup\b/, "SettingsView.qml must define fontSizeGroup");
 
   const files = collectQmlFiles(UI_DIR);
@@ -260,7 +377,7 @@ test("all ui/*.qml views scale typography via fontTokens and SettingsView expose
     assert.equal(
       directFontHits.length,
       0,
-      `${base} should bind font.pixelSize to fontTokens.* instead of Style.font.*`
+      `${base} should bind font.pixelSize to fontTokens.* instead of Style.font.*`,
     );
   }
 });

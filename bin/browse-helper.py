@@ -31,7 +31,6 @@ from typing import Any
 
 from browse_tab_runtime import require_private_entry, tabs_runtime_dir
 
-
 SCHEMA_VERSION = 1
 DEFAULT_PROMPT = "Enter query\u2026"
 
@@ -134,7 +133,9 @@ def resolve_browse_config_dir(config_dir_arg: str | None) -> Path:
 
 def get_xdg_data_dirs() -> list[Path]:
     xdg_data_home = os.environ.get("XDG_DATA_HOME", "").strip()
-    home_dir = Path(xdg_data_home).expanduser() if xdg_data_home else (get_home_dir() / ".local" / "share")
+    home_dir = (
+        Path(xdg_data_home).expanduser() if xdg_data_home else (get_home_dir() / ".local" / "share")
+    )
 
     if "XDG_DATA_DIRS" in os.environ:
         raw_sys = os.environ["XDG_DATA_DIRS"]
@@ -181,6 +182,15 @@ def normalize_string_list(raw: Any) -> list[str]:
     return result
 
 
+def valid_container(container: Any) -> bool:
+    return (
+        isinstance(container, str)
+        and bool(container.strip())
+        and len(container) <= 128
+        and not re.search(r"[\x00-\x1f\x7f]", container)
+    )
+
+
 def validate_global_bookmark(entry: Any) -> tuple[dict[str, Any] | None, str | None]:
     """Validate and normalize a global bookmarks.json entry matching core/Schema.js."""
     if not isinstance(entry, dict):
@@ -210,6 +220,9 @@ def validate_global_bookmark(entry: Any) -> tuple[dict[str, Any] | None, str | N
     alias = raw_alias.strip() if isinstance(raw_alias, str) else ""
 
     tags = normalize_string_list(entry.get("tags"))
+    container = entry.get("container")
+    if "container" in entry and (browser != "brave" or not valid_container(container)):
+        return None, "A named container requires Brave."
 
     return {
         "title": title,
@@ -218,6 +231,7 @@ def validate_global_bookmark(entry: Any) -> tuple[dict[str, Any] | None, str | N
         "browser": browser,
         "alias": alias,
         "tags": tags,
+        **({"container": container.strip()} if container is not None else {}),
     }, None
 
 
@@ -233,6 +247,7 @@ def make_synced_entry(
     browser: str = "default",
     alias: str = "",
     tags: list[str] | None = None,
+    container: Any = None,
 ) -> dict[str, Any] | None:
     clean_url = url.strip() if isinstance(url, str) else ""
     if not is_safe_http_url(clean_url):
@@ -245,12 +260,15 @@ def make_synced_entry(
     if not clean_prompt and parameterized:
         clean_prompt = DEFAULT_PROMPT
     clean_browser = browser.strip() if isinstance(browser, str) and browser.strip() else "default"
+    if container is not None and (clean_browser != "brave" or not valid_container(container)):
+        return None
     clean_alias = alias.strip() if isinstance(alias, str) else ""
     return {
         "title": clean_title,
         "url": clean_url,
         "prompt": clean_prompt,
         "browser": clean_browser,
+        **({"container": container.strip()} if container is not None else {}),
         "alias": clean_alias,
         "tags": tags if tags is not None else [],
         "folder": folder.strip() if isinstance(folder, str) else "",
@@ -329,13 +347,27 @@ def _classify_browser(exec_cmd: str, desktop_id: str) -> tuple[str, str]:
     stem_lower = stem.lower()
     combined = f"{exec_base} {stem_lower}"
 
-    if any(token in combined for token in ("firefox", "zen", "librewolf", "waterfox", "floorp", "torbrowser", "tor-browser")):
+    if any(
+        token in combined
+        for token in (
+            "firefox",
+            "zen",
+            "librewolf",
+            "waterfox",
+            "floorp",
+            "torbrowser",
+            "tor-browser",
+        )
+    ):
         private_flag = "--private-window"
     elif "edge" in combined:
         private_flag = "--inprivate"
     elif "opera" in combined:
         private_flag = "--private"
-    elif any(token in combined for token in ("brave", "vivaldi", "chrome", "chromium", "helium", "thorium")):
+    elif any(
+        token in combined
+        for token in ("brave", "vivaldi", "chrome", "chromium", "helium", "thorium")
+    ):
         private_flag = "--incognito"
     else:
         private_flag = ""
@@ -533,8 +565,7 @@ def read_sqlite_places(source_id: str, db_path: Path, warnings: list[str]) -> li
             conn = sqlite3.connect(str(tmp_db))
             try:
                 cols = {
-                    row[1]
-                    for row in conn.execute("PRAGMA table_info(moz_bookmarks)").fetchall()
+                    row[1] for row in conn.execute("PRAGMA table_info(moz_bookmarks)").fetchall()
                 }
                 if not {"id", "type", "fk", "parent", "title"}.issubset(cols):
                     warnings.append(f"Unexpected moz_bookmarks schema in {db_path}")
@@ -711,7 +742,9 @@ def parse_minimal_yaml(content: str) -> Any:
     if not cleaned_lines:
         return {}
 
-    root: dict[str, Any] | list[Any] = [] if cleaned_lines[0][1].startswith("- ") or cleaned_lines[0][1] == "-" else {}
+    root: dict[str, Any] | list[Any] = (
+        [] if cleaned_lines[0][1].startswith("- ") or cleaned_lines[0][1] == "-" else {}
+    )
     stack: list[tuple[int, dict[str, Any] | list[Any]]] = [(cleaned_lines[0][0], root)]
 
     idx = 0
@@ -751,7 +784,9 @@ def parse_minimal_yaml(content: str) -> Any:
                     if val is None:
                         if idx + 1 < total and cleaned_lines[idx + 1][0] > indent:
                             next_text = cleaned_lines[idx + 1][1]
-                            child: dict[str, Any] | list[Any] = [] if (next_text == "-" or next_text.startswith("- ")) else {}
+                            child: dict[str, Any] | list[Any] = (
+                                [] if (next_text == "-" or next_text.startswith("- ")) else {}
+                            )
                             item_dict[key] = child
                             stack.append((dict_indent, item_dict))
                             stack.append((cleaned_lines[idx + 1][0], child))
@@ -833,10 +868,18 @@ def _flatten_mapping_tree(
             raw_title = node.get("title")
             if not isinstance(raw_title, str) or not raw_title.strip():
                 raw_title = node.get("name")
-            title = raw_title.strip() if isinstance(raw_title, str) and raw_title.strip() else fallback_title
+            title = (
+                raw_title.strip()
+                if isinstance(raw_title, str) and raw_title.strip()
+                else fallback_title
+            )
             raw_folder = node.get("folder")
-            extra_folder = raw_folder.strip() if isinstance(raw_folder, str) and raw_folder.strip() else ""
-            full_folder = " / ".join([*folder_parts, extra_folder] if extra_folder else folder_parts)
+            extra_folder = (
+                raw_folder.strip() if isinstance(raw_folder, str) and raw_folder.strip() else ""
+            )
+            full_folder = " / ".join(
+                [*folder_parts, extra_folder] if extra_folder else folder_parts
+            )
             entry = make_synced_entry(
                 title=title,
                 url=node["url"],
@@ -844,6 +887,9 @@ def _flatten_mapping_tree(
                 browser=node.get("browser") if isinstance(node.get("browser"), str) else "default",
                 alias=node.get("alias") if isinstance(node.get("alias"), str) else "",
                 tags=normalize_string_list(node.get("tags")),
+                container=node.get("container", None)
+                if node.get("container", 0) is not None
+                else False,
                 folder=full_folder,
                 source_id=source_id,
                 source_label=source_label,
@@ -949,7 +995,7 @@ def assign_external_source_ids(paths: list[Path]) -> list[tuple[Path, str]]:
 
     assigned: list[tuple[Path, str]] = []
     used_ids: set[str] = set()
-    for path, stem in zip(paths, stems):
+    for path, stem in zip(paths, stems, strict=False):
         candidate = f"ext-{stem}" if counts[stem] == 1 else f"ext-{_slugify(path.name)}"
         final_id = candidate
         suffix = 2
@@ -1003,7 +1049,10 @@ def load_bookmarks_file(bookmarks_path: Path) -> tuple[list[dict[str, Any]], str
     elif isinstance(parsed, dict) and isinstance(parsed.get("bookmarks"), list):
         raw_list = parsed["bookmarks"]
     else:
-        return [], f"Invalid bookmarks format in {bookmarks_path}: expected object with bookmarks array."
+        return (
+            [],
+            f"Invalid bookmarks format in {bookmarks_path}: expected object with bookmarks array.",
+        )
 
     normalized: list[dict[str, Any]] = []
     for item in raw_list:
@@ -1062,7 +1111,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
         if not clean_id or not clean_path:
             warnings.append(f"Invalid --sqlite specification (expected id:path): {spec}")
             continue
-        browser_bookmarks.extend(read_sqlite_places(clean_id, Path(clean_path).expanduser(), warnings))
+        browser_bookmarks.extend(
+            read_sqlite_places(clean_id, Path(clean_path).expanduser(), warnings)
+        )
 
     ext_paths = [Path(p).expanduser() for p in (args.external or [])]
     for ext_path, source_id in assign_external_source_ids(ext_paths):
@@ -1097,14 +1148,64 @@ def cmd_write_json(args: argparse.Namespace) -> int:
     return 0
 
 
+def brave_container_exists(name: str) -> bool:
+    """Require an existing persistent container in the explicit Default profile."""
+    preferences = (
+        get_xdg_config_home() / "BraveSoftware" / "Brave-Browser" / "Default" / "Preferences"
+    )
+    try:
+        containers = json.loads(preferences.read_text(encoding="utf-8"))["brave"]["containers"]
+        entries = containers["list"]
+        return (
+            containers.get("enabled") is True
+            and isinstance(entries, list)
+            and sum(
+                isinstance(item, dict)
+                and item.get("name") == name
+                and not item.get("temporary", False)
+                for item in entries
+            )
+            == 1
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def container_failure(message: str) -> int:
+    # Detached QML calls cannot display stderr. Never include account data in notifications.
+    if shutil.which("notify-send"):
+        try:
+            subprocess.run(
+                ["notify-send", "Browse", message],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return fail_json(message)
+
+
 def cmd_launch(args: argparse.Namespace) -> int:
     url = args.url.strip() if isinstance(args.url, str) else ""
     if not is_safe_http_url(url):
-        return fail_json("Refusing to launch disallowed or malformed URL; only http:// and https:// are permitted.")
+        return fail_json(
+            "Refusing to launch disallowed or malformed URL; only http:// and https:// are permitted."
+        )
 
     browser_id = (args.browser or "system").strip() or "system"
     if browser_id == "default":
         browser_id = resolve_default_browser_from_config(resolve_browse_config_dir(args.config_dir))
+
+    container = getattr(args, "container", None)
+    if container is not None and (
+        browser_id != "brave"
+        or args.private
+        or not valid_container(container)
+        or not brave_container_exists(container.strip())
+    ):
+        return container_failure("Named Brave container unavailable; no browser opened.")
 
     if browser_id == "system":
         argv = ["omarchy-launch-browser"]
@@ -1121,7 +1222,15 @@ def cmd_launch(args: argparse.Namespace) -> int:
             )
         except OSError as exc:
             return fail_json(f"Failed to launch system browser: {exc}")
-        print_json({"ok": True, "browser": "system", "url": url, "private": bool(args.private), "command": argv})
+        print_json(
+            {
+                "ok": True,
+                "browser": "system",
+                "url": url,
+                "private": bool(args.private),
+                "command": argv,
+            }
+        )
         return 0
 
     openers = {item["id"]: item for item in discover_openers()}
@@ -1132,6 +1241,10 @@ def cmd_launch(args: argparse.Namespace) -> int:
     exec_cmd = opener["exec"]
     private_flag = opener.get("privateFlag", "")
     browser_argv = [exec_cmd]
+    if container is not None:
+        if os.path.basename(exec_cmd) not in ("brave", "brave-browser", "brave-browser-stable"):
+            return container_failure("Brave executable unavailable; no browser opened.")
+        browser_argv.extend(["--profile-directory=Default", "--container=" + container.strip()])
     if args.private and private_flag:
         browser_argv.append(private_flag)
     browser_argv.append(url)
@@ -1165,7 +1278,15 @@ def cmd_launch(args: argparse.Namespace) -> int:
         except (OSError, subprocess.SubprocessError):
             pass
 
-    print_json({"ok": True, "browser": browser_id, "url": url, "private": bool(args.private), "command": launch_argv})
+    print_json(
+        {
+            "ok": True,
+            "browser": browser_id,
+            "url": url,
+            "private": bool(args.private),
+            "command": launch_argv,
+        }
+    )
     return 0
 
 
@@ -1205,7 +1326,9 @@ def cmd_cli_add(args: argparse.Namespace) -> int:
     except OSError as exc:
         return fail_json(f"Failed to write {bookmarks_path}: {exc}")
 
-    print_json({"ok": True, "path": str(bookmarks_path), "bookmark": entry, "count": len(bookmarks)})
+    print_json(
+        {"ok": True, "path": str(bookmarks_path), "bookmark": entry, "count": len(bookmarks)}
+    )
     return 0
 
 
@@ -1223,7 +1346,9 @@ CATALOG_TTL_SEC = 6 * 3600
 SUGGEST_USER_AGENT = "browse.omarchy/0.1 (+https://github.com/lalitmee/browse.omarchy)"
 
 
-def _http_get_json(url: str, timeout: float = SUGGEST_TIMEOUT_SEC, max_bytes: int = SUGGEST_MAX_BYTES) -> Any:
+def _http_get_json(
+    url: str, timeout: float = SUGGEST_TIMEOUT_SEC, max_bytes: int = SUGGEST_MAX_BYTES
+) -> Any:
     req = urllib.request.Request(
         url,
         headers={
@@ -1294,11 +1419,17 @@ def _make_suggest_item(
     }
 
 
-def _suggest_google_or_youtube(template_url: str, query: str, youtube: bool) -> list[dict[str, str]]:
+def _suggest_google_or_youtube(
+    template_url: str, query: str, youtube: bool
+) -> list[dict[str, str]]:
     ds = "&ds=yt" if youtube else ""
     api_url = f"https://suggestqueries.google.com/complete/search?client=firefox{ds}&q={urllib.parse.quote(query, safe='')}"
     payload = _http_get_json(api_url)
-    suggestions = payload[1] if isinstance(payload, list) and len(payload) > 1 and isinstance(payload[1], list) else []
+    suggestions = (
+        payload[1]
+        if isinstance(payload, list) and len(payload) > 1 and isinstance(payload[1], list)
+        else []
+    )
     badge = "YouTube" if youtube else "Google"
     items: list[dict[str, str]] = []
     for entry in suggestions[:8]:
@@ -1352,7 +1483,9 @@ def _suggest_omarchy_issues(query: str) -> list[dict[str, str]]:
 
 
 def _suggest_npm(query: str) -> list[dict[str, str]]:
-    api_url = f"https://registry.npmjs.org/-/v1/search?text={urllib.parse.quote(query, safe='')}&size=8"
+    api_url = (
+        f"https://registry.npmjs.org/-/v1/search?text={urllib.parse.quote(query, safe='')}&size=8"
+    )
     payload = _http_get_json(api_url)
     objects = payload.get("objects", []) if isinstance(payload, dict) else []
     items: list[dict[str, str]] = []
@@ -1408,7 +1541,9 @@ def _suggest_pypi(query: str) -> list[dict[str, str]]:
     name = str(info.get("name") or token).strip()
     version = str(info.get("version") or "").strip()
     summary = str(info.get("summary") or "").strip()
-    url = str(info.get("package_url") or f"https://pypi.org/project/{urllib.parse.quote(name, safe='')}/")
+    url = str(
+        info.get("package_url") or f"https://pypi.org/project/{urllib.parse.quote(name, safe='')}/"
+    )
     badge = f"v{version}" if version else "PyPI"
     item = _make_suggest_item(name, summary or url, url, badge)
     return [item] if item else []
@@ -1448,13 +1583,18 @@ def _load_omarchy_plugin_catalog(cache_dir: Path) -> list[dict[str, Any]]:
             repo = p.get("repository")
         elif not repo and isinstance(p.get("repository"), dict):
             repo = p.get("repository", {}).get("url")
-        compact.append({
-            "id": pid[:128],
-            "name": str(p.get("name") or pid)[:128],
-            "author": str(p.get("author") or "")[:128],
-            "description": str(p.get("description") or "")[:300],
-            "url": str(repo or f"https://plugins.omarchy.org/?q={urllib.parse.quote(pid, safe='')}#catalog")[:512],
-        })
+        compact.append(
+            {
+                "id": pid[:128],
+                "name": str(p.get("name") or pid)[:128],
+                "author": str(p.get("author") or "")[:128],
+                "description": str(p.get("description") or "")[:300],
+                "url": str(
+                    repo
+                    or f"https://plugins.omarchy.org/?q={urllib.parse.quote(pid, safe='')}#catalog"
+                )[:512],
+            }
+        )
 
     try:
         atomic_write_json(cache_path, {"plugins": compact})
@@ -1557,10 +1697,14 @@ def _send_tab_host_cmd(pid: int, payload: dict[str, Any]) -> dict[str, Any]:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(2.0)
             client.connect(str(sock_path))
-            credentials = client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+            credentials = client.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII")
+            )
             _, peer_uid, _ = struct.unpack("iII", credentials)
             if peer_uid != os.getuid():
-                raise PermissionError(f"Tab host socket peer is not owned by the current user: {sock_path}")
+                raise PermissionError(
+                    f"Tab host socket peer is not owned by the current user: {sock_path}"
+                )
             client.sendall((json.dumps(payload) + "\n").encode("utf-8"))
             resp = client.recv(4096).decode("utf-8", errors="replace").strip()
             if resp:
@@ -1597,7 +1741,8 @@ def _focus_hyprland_browser(browser_id: str, tab_title: str = "") -> bool:
         return False
 
     candidates = [
-        c for c in clients
+        c
+        for c in clients
         if isinstance(c, dict)
         and any(w in str(c.get("class") or "").lower() for w in wanted)
         and str(c.get("address") or "") != ""
@@ -1620,7 +1765,13 @@ def _focus_hyprland_browser(browser_id: str, tab_title: str = "") -> bool:
     if not addr:
         return False
     try:
-        subprocess.run([hyprctl, "dispatch", "focuswindow", f"address:{addr}"], check=False, timeout=2.0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            [hyprctl, "dispatch", "focuswindow", f"address:{addr}"],
+            check=False,
+            timeout=2.0,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         return True
     except Exception:
         return False
@@ -1672,24 +1823,26 @@ def cmd_list_tabs(args: argparse.Namespace) -> int:
                         continue
                     url = str(t.get("url") or "")
                     title = str(t.get("title") or url or "Untitled Tab")
-                    tabs.append({
-                        "kind": "tab",
-                        "pid": host_pid,
-                        "tabId": int(t.get("tabId") or 0),
-                        "windowId": int(t.get("windowId") or 0),
-                        "index": int(t.get("index") or 0),
-                        "browserId": bid,
-                        "browserName": bname,
-                        "title": title,
-                        "url": url,
-                        "active": bool(t.get("active")),
-                        "pinned": bool(t.get("pinned")),
-                        "incognito": bool(t.get("incognito")),
-                        "audible": bool(t.get("audible")),
-                        "windowFocused": bool(t.get("windowFocused")),
-                        "favIconUrl": str(t.get("favIconUrl") or ""),
-                        "lastAccessed": float(t.get("lastAccessed") or 0),
-                    })
+                    tabs.append(
+                        {
+                            "kind": "tab",
+                            "pid": host_pid,
+                            "tabId": int(t.get("tabId") or 0),
+                            "windowId": int(t.get("windowId") or 0),
+                            "index": int(t.get("index") or 0),
+                            "browserId": bid,
+                            "browserName": bname,
+                            "title": title,
+                            "url": url,
+                            "active": bool(t.get("active")),
+                            "pinned": bool(t.get("pinned")),
+                            "incognito": bool(t.get("incognito")),
+                            "audible": bool(t.get("audible")),
+                            "windowFocused": bool(t.get("windowFocused")),
+                            "favIconUrl": str(t.get("favIconUrl") or ""),
+                            "lastAccessed": float(t.get("lastAccessed") or 0),
+                        }
+                    )
             except Exception:
                 continue
 
@@ -1704,20 +1857,27 @@ def cmd_list_tabs(args: argparse.Namespace) -> int:
         )
     )
 
-    print(json.dumps({
-        "ok": True,
-        "connectedBrowsers": list(browsers.values()),
-        "tabs": tabs,
-    }))
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "connectedBrowsers": list(browsers.values()),
+                "tabs": tabs,
+            }
+        )
+    )
     return 0
 
 
 def cmd_focus_tab(args: argparse.Namespace) -> int:
-    res = _send_tab_host_cmd(args.pid, {
-        "cmd": "focus",
-        "windowId": args.window_id,
-        "tabId": args.tab_id,
-    })
+    res = _send_tab_host_cmd(
+        args.pid,
+        {
+            "cmd": "focus",
+            "windowId": args.window_id,
+            "tabId": args.tab_id,
+        },
+    )
     hypr_focused = False
     if res.get("ok") and args.browser:
         hypr_focused = _focus_hyprland_browser(args.browser, args.title or "")
@@ -1727,10 +1887,13 @@ def cmd_focus_tab(args: argparse.Namespace) -> int:
 
 
 def cmd_close_tab(args: argparse.Namespace) -> int:
-    res = _send_tab_host_cmd(args.pid, {
-        "cmd": "close",
-        "tabId": args.tab_id,
-    })
+    res = _send_tab_host_cmd(
+        args.pid,
+        {
+            "cmd": "close",
+            "tabId": args.tab_id,
+        },
+    )
     print(json.dumps(res))
     return 0 if res.get("ok") else 1
 
@@ -1739,7 +1902,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="browse.omarchy Python stdlib helper")
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
 
-    p_discover = subparsers.add_parser("discover", help="Discover browser openers and bookmark sources")
+    p_discover = subparsers.add_parser(
+        "discover", help="Discover browser openers and bookmark sources"
+    )
     p_discover.set_defaults(func=cmd_discover)
 
     p_sync = subparsers.add_parser("sync", help="Sync SQLite browser and external bookmark files")
@@ -1754,6 +1919,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_launch = subparsers.add_parser("launch", help="Validate http(s) URL and launch browser")
     p_launch.add_argument("--browser", default="system", help="Opener ID or 'system'")
     p_launch.add_argument("--private", action="store_true", help="Open in incognito/private window")
+    p_launch.add_argument("--container", default=None, help="Existing named Brave container")
     p_launch.add_argument("--url", required=True, help="Target http:// or https:// URL")
     p_launch.add_argument("--config-dir", default=None, help="Optional config directory override")
     p_launch.set_defaults(func=cmd_launch)
@@ -1772,17 +1938,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--config-dir", default=None, help="Optional config directory override")
     p_add.set_defaults(func=cmd_cli_add)
 
-    p_suggest = subparsers.add_parser("suggest", help="Fetch live suggestions for supported {input} templates")
+    p_suggest = subparsers.add_parser(
+        "suggest", help="Fetch live suggestions for supported {input} templates"
+    )
     p_suggest.add_argument("--url", required=True, help="Template URL")
     p_suggest.add_argument("--query", required=True, help="User input query")
     p_suggest.add_argument("--cache-dir", default=None, help="Optional cache directory override")
     p_suggest.set_defaults(func=cmd_suggest)
 
-    p_list_tabs = subparsers.add_parser("list-tabs", help="List open browser tabs from native messaging hosts")
-    p_list_tabs.add_argument("--runtime-dir", default=None, help="Optional runtime directory override")
+    p_list_tabs = subparsers.add_parser(
+        "list-tabs", help="List open browser tabs from native messaging hosts"
+    )
+    p_list_tabs.add_argument(
+        "--runtime-dir", default=None, help="Optional runtime directory override"
+    )
     p_list_tabs.set_defaults(func=cmd_list_tabs)
 
-    p_focus_tab = subparsers.add_parser("focus-tab", help="Activate a browser tab and focus its window")
+    p_focus_tab = subparsers.add_parser(
+        "focus-tab", help="Activate a browser tab and focus its window"
+    )
     p_focus_tab.add_argument("--pid", type=int, required=True)
     p_focus_tab.add_argument("--window-id", type=int, required=True)
     p_focus_tab.add_argument("--tab-id", type=int, required=True)
@@ -1790,7 +1964,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_focus_tab.add_argument("--title", default="")
     p_focus_tab.set_defaults(func=cmd_focus_tab)
 
-    p_close_tab = subparsers.add_parser("close-tab", help="Close a browser tab via native messaging host")
+    p_close_tab = subparsers.add_parser(
+        "close-tab", help="Close a browser tab via native messaging host"
+    )
     p_close_tab.add_argument("--pid", type=int, required=True)
     p_close_tab.add_argument("--tab-id", type=int, required=True)
     p_close_tab.set_defaults(func=cmd_close_tab)

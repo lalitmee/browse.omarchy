@@ -1,11 +1,14 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
+import QtQuick.Controls as Controls
 import qs.Commons
 import qs.Commons as Commons
 
 FocusScope {
   id: view
 
+  property bool tabsOnly: false
   property var openers: []
   property var bookmarkSources: []
   property var translations: null
@@ -19,6 +22,14 @@ FocusScope {
   property real fontScale: 1.0
   property string selectedBrowser: "system"
   property var selectedSyncBrowsers: ({})
+  property var connectedBrowsers: []
+  readonly property var tabOpeners: _openersList.filter(function(opener) {
+    return opener && opener.exec && ["google-chrome", "brave", "chromium", "vivaldi"].includes(opener.id)
+      && !view.connectedBrowsers.some(browser => (browser.browserId === "chrome" ? "google-chrome" : browser.browserId) === opener.id)
+  })
+  property var selectedTabIds: []
+  property var confirmedOpeners: []
+  property string setupError: ""
   property bool includeStarters: true
 
   property var _openersList: []
@@ -81,12 +92,20 @@ FocusScope {
 
   function focusDefault() {
     bodyFlick.contentY = 0
-    defaultBrowserGroup.forceActiveFocus()
+    if (view.tabsOnly) {
+      var first = tabRepeater.itemAt(0)
+      var target = first || skipBtn
+      target.forceActiveFocus()
+    } else {
+      defaultBrowserGroup.forceActiveFocus()
+    }
   }
 
   function open(openersArg, bookmarkSourcesArg) {
     var rawOpeners = openersArg !== undefined ? openersArg : view.openers
     var rawSources = bookmarkSourcesArg !== undefined ? bookmarkSourcesArg : view.bookmarkSources
+    view.selectedTabIds = []
+    view.setupError = ""
     view._userPickedBrowser = false
     view._userToggledSources = ({})
     view._openersList = view._normalizeOpeners(rawOpeners)
@@ -203,6 +222,36 @@ FocusScope {
   }
 
   function submit() {
+    if (setupProcess.running) return
+    view.confirmedOpeners = view.tabOpeners.filter(function(opener) {
+      return view.selectedTabIds.includes(opener.id)
+    })
+    if (view.confirmedOpeners.length) {
+      view.setupError = ""
+      setupProcess.running = true
+    } else {
+      view.finishSetup()
+    }
+  }
+
+  Process {
+    id: setupProcess
+    command: [decodeURIComponent(Qt.resolvedUrl("../bin/browse").toString().replace(/^file:\/\//, "")), "tabs", "setup"]
+    onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        view.setupError = view.tr("onboarding.tabSetupError", "Could not register Tab Bridge. Retry, or clear the browser choices to continue.")
+        return
+      }
+      for (var opener of view.confirmedOpeners) {
+        Quickshell.execDetached([opener.exec, "https://chromewebstore.google.com/detail/browseomarchy-tab-bridge/mjamhggmckmeiglcdplfgpaaecggbjdf"])
+      }
+      view.finishSetup()
+    }
+  }
+
+  enabled: !setupProcess.running
+
+  function finishSetup() {
     view.completed({
       defaultBrowser: view.selectedBrowser || "system",
       syncBrowsers: view._copyBoolMap(view.selectedSyncBrowsers),
@@ -230,14 +279,16 @@ FocusScope {
   }
 
   function focusableControls() {
-    var list = [defaultBrowserGroup]
+    var list = view.tabsOnly ? [] : [defaultBrowserGroup]
     for (var i = 0; i < sourceRepeater.count; i++) {
       var item = sourceRepeater.itemAt(i)
       if (item && item.visible && item.enabled) {
         list.push(item)
       }
     }
-    list.push(starterRow, finishBtn, skipBtn)
+    if (!view.tabsOnly) list.push(starterRow)
+    for (var j = 0; j < tabRepeater.count; j++) list.push(tabRepeater.itemAt(j))
+    list.push(finishBtn, skipBtn)
     return list
   }
 
@@ -360,7 +411,7 @@ FocusScope {
 
       PlainText {
         width: parent.width
-        text: view.tr("onboarding.title", "Welcome to browse.omarchy")
+        text: view.tabsOnly ? view.tr("tabs.connect", "Connect browsers") : view.tr("onboarding.title", "Welcome to browse.omarchy")
         color: Commons.Color.menu.text
         font.family: Style.font.menuFamily
         font.pixelSize: view.fontTokens.heading
@@ -371,6 +422,7 @@ FocusScope {
         width: parent.width
         wrapMode: Text.WordWrap
         elide: Text.ElideNone
+        visible: !view.tabsOnly
         text: view.tr("onboarding.subtitle", "Choose your default browser and bookmark sources to get started.")
         color: Commons.Color.menu.text
         opacity: 0.65
@@ -457,6 +509,7 @@ FocusScope {
 
         // 1. Default Browser for Opening Links
         Column {
+          visible: !view.tabsOnly
           width: parent.width
           spacing: Style.space(8)
 
@@ -576,6 +629,7 @@ FocusScope {
 
         // 2. Import Browser Bookmarks
         Column {
+          visible: !view.tabsOnly
           width: parent.width
           spacing: Style.space(8)
 
@@ -706,6 +760,7 @@ FocusScope {
 
         // 3. Starter Quicklinks
         Column {
+          visible: !view.tabsOnly
           width: parent.width
           spacing: Style.space(8)
 
@@ -791,6 +846,51 @@ FocusScope {
                 starterRow.forceActiveFocus()
               }
             }
+          }
+        }
+
+        Column {
+          width: parent.width
+          visible: view.tabsOnly || view.tabOpeners.length > 0
+          spacing: Style.space(6)
+
+          PlainText {
+            text: view.tr("onboarding.tabsHeading", "Search your open tabs")
+            font.pixelSize: view.fontTokens.body
+            font.weight: Font.DemiBold
+          }
+          PlainText {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+            font.pixelSize: view.fontTokens.caption
+            text: view.tabsOnly && !view.tabOpeners.length
+              ? (view.connectedBrowsers.length ? view.tr("tabs.noAdditionalBrowser", "No additional supported browser detected.") : view.tr("tabs.noSupportedBrowser", "No supported browser detected. Install Google Chrome, Brave, Vivaldi, or Chromium, then reopen Browse."))
+              : view.tr("onboarding.tabsConsent", "Press Ctrl+T in Browse to find a tab by title or URL and jump to its window. Tab Bridge shares these details locally. Choose browsers below and finish setup to open their extension store pages, then approve installation in each browser. Leave all unchecked to skip.")
+          }
+          Repeater {
+            id: tabRepeater
+            model: view.tabOpeners
+            delegate: Controls.CheckBox {
+              required property var modelData
+              text: modelData.name
+              checked: view.selectedTabIds.includes(modelData.id)
+              font.pixelSize: view.fontTokens.body
+              palette.windowText: Commons.Color.menu.text
+              onToggled: {
+                var ids = view.selectedTabIds.filter(id => id !== modelData.id)
+                view.selectedTabIds = checked ? ids.concat([modelData.id]) : ids
+              }
+              onActiveFocusChanged: if (activeFocus) view.ensureVisible(this)
+            }
+          }
+          PlainText {
+            width: parent.width
+            visible: view.setupError !== ""
+            text: view.setupError
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
+            font.pixelSize: view.fontTokens.caption
           }
         }
       }
@@ -882,7 +982,7 @@ FocusScope {
         PlainText {
           id: finishLabel
           anchors.centerIn: parent
-          text: view.tr("onboarding.hintFinish", "^\u21B5 Finish Setup")
+          text: view.selectedTabIds.length ? view.tr("onboarding.finishTabs", "Finish and open store pages") : view.tr("onboarding.hintFinish", "^\u21B5 Finish Setup")
           color: Commons.Color.accent
           font.family: Style.font.menuFamily
           font.pixelSize: view.fontTokens.caption

@@ -21,7 +21,7 @@ function sampleChromiumTree() {
           {
             name: "Root Link",
             type: "url",
-            url: "https://omarchy.org/"
+            url: "https://omarchy.org/",
           },
           {
             name: "Dev",
@@ -34,23 +34,23 @@ function sampleChromiumTree() {
                   {
                     name: "Hyprland Wiki",
                     type: "url",
-                    url: "https://wiki.hyprland.org/"
+                    url: "https://wiki.hyprland.org/",
                   },
                   {
                     name: "Bad Bookmarklet",
                     type: "url",
-                    url: "javascript:alert(1)"
+                    url: "javascript:alert(1)",
                   },
                   {
                     name: "Local File",
                     type: "url",
-                    url: "file:///etc/passwd"
-                  }
-                ]
-              }
-            ]
-          }
-        ]
+                    url: "file:///etc/passwd",
+                  },
+                ],
+              },
+            ],
+          },
+        ],
       },
       other: {
         name: "Other bookmarks",
@@ -59,14 +59,14 @@ function sampleChromiumTree() {
           {
             name: "Empty Folder",
             type: "folder",
-            children: []
+            children: [],
           },
           {
             name: "GitHub Search",
             type: "url",
-            url: "https://github.com/search?q=%s"
-          }
-        ]
+            url: "https://github.com/search?q=%s",
+          },
+        ],
       },
       synced: {
         name: "Mobile bookmarks",
@@ -79,18 +79,18 @@ function sampleChromiumTree() {
               {
                 name: "Arch Linux",
                 type: "url",
-                url: "https://archlinux.org/"
+                url: "https://archlinux.org/",
               },
               {
                 name: "Chrome Internal",
                 type: "url",
-                url: "chrome://settings"
-              }
-            ]
-          }
-        ]
-      }
-    }
+                url: "chrome://settings",
+              },
+            ],
+          },
+        ],
+      },
+    },
   };
 }
 
@@ -108,7 +108,7 @@ test("Bookmarks.flattenChromiumBookmarks walks all roots, builds folder paths, a
       sourceLabel: item.sourceLabel,
       sourceKind: item.sourceKind,
       parameterized: item.parameterized,
-      globalIndex: item.globalIndex
+      globalIndex: item.globalIndex,
     })),
     [
       {
@@ -119,7 +119,7 @@ test("Bookmarks.flattenChromiumBookmarks walks all roots, builds folder paths, a
         sourceLabel: "Brave",
         sourceKind: "browser",
         parameterized: false,
-        globalIndex: -1
+        globalIndex: -1,
       },
       {
         title: "Hyprland Wiki",
@@ -129,7 +129,7 @@ test("Bookmarks.flattenChromiumBookmarks walks all roots, builds folder paths, a
         sourceLabel: "Brave",
         sourceKind: "browser",
         parameterized: false,
-        globalIndex: -1
+        globalIndex: -1,
       },
       {
         title: "GitHub Search",
@@ -139,7 +139,7 @@ test("Bookmarks.flattenChromiumBookmarks walks all roots, builds folder paths, a
         sourceLabel: "Brave",
         sourceKind: "browser",
         parameterized: true,
-        globalIndex: -1
+        globalIndex: -1,
       },
       {
         title: "Arch Linux",
@@ -149,9 +149,9 @@ test("Bookmarks.flattenChromiumBookmarks walks all roots, builds folder paths, a
         sourceLabel: "Brave",
         sourceKind: "browser",
         parameterized: false,
-        globalIndex: -1
-      }
-    ]
+        globalIndex: -1,
+      },
+    ],
   );
 
   assert.equal(flattened[2].prompt, "Enter query\u2026");
@@ -162,7 +162,7 @@ test("Bookmarks.flattenChromiumBookmarks walks all roots, builds folder paths, a
     JSON.stringify(sampleChromiumTree()),
     "vivaldi",
     "Vivaldi",
-    { Schema }
+    { Schema },
   );
   assert.equal(fromString.length, 4);
   assert.equal(fromString[1].sourceId, "vivaldi");
@@ -178,7 +178,7 @@ test("Bookmarks.mergeBookmarks deduplicates in priority global > external > brow
       prompt: "Custom prompt",
       browser: "firefox",
       alias: "om",
-      tags: ["linux", "desktop"]
+      tags: ["linux", "desktop"],
     },
     {
       title: "Gmail: From sender",
@@ -186,8 +186,8 @@ test("Bookmarks.mergeBookmarks deduplicates in priority global > external > brow
       prompt: "Sender email address or domain",
       browser: "default",
       alias: "gf",
-      tags: ["mail", "search"]
-    }
+      tags: ["mail", "search"],
+    },
   ];
 
   const externalBookmarks = [
@@ -196,15 +196,15 @@ test("Bookmarks.mergeBookmarks deduplicates in priority global > external > brow
       url: "https://omarchy.org/",
       sourceId: "ext-work",
       sourceLabel: "work.yaml",
-      folder: "Work"
+      folder: "Work",
     },
     {
       title: "DevDocs",
       url: "https://devdocs.io/#q=%s",
       sourceId: "ext-work",
       sourceLabel: "work.yaml",
-      tags: ["docs"]
-    }
+      tags: ["docs"],
+    },
   ];
 
   const browserBookmarks = [
@@ -213,22 +213,22 @@ test("Bookmarks.mergeBookmarks deduplicates in priority global > external > brow
       url: "https://omarchy.org/",
       folder: "Bookmarks",
       sourceId: "brave",
-      sourceLabel: "Brave"
+      sourceLabel: "Brave",
     },
     {
       title: "DevDocs Browser Copy",
       url: "https://devdocs.io/#q=%s",
       folder: "Docs",
       sourceId: "brave",
-      sourceLabel: "Brave"
+      sourceLabel: "Brave",
     },
     {
       title: "Hyprland Wiki",
       url: "https://wiki.hyprland.org/",
       folder: "Dev / Wayland",
       sourceId: "brave",
-      sourceLabel: "Brave"
-    }
+      sourceLabel: "Brave",
+    },
   ];
 
   const merged = Bookmarks.mergeBookmarks({
@@ -236,7 +236,7 @@ test("Bookmarks.mergeBookmarks deduplicates in priority global > external > brow
     externalBookmarks,
     browserBookmarks,
     deduplicateUrls: true,
-    deps: { Schema }
+    deps: { Schema },
   });
 
   assert.equal(merged.length, 4);
@@ -269,22 +269,30 @@ test("Bookmarks.mergeBookmarks deduplicates in priority global > external > brow
 
 test("Bookmarks.mergeBookmarks keeps duplicates with distinct sourceIds when deduplicateUrls is false", () => {
   const merged = Bookmarks.mergeBookmarks({
-    globalBookmarks: [
-      { title: "Omarchy Global", url: "https://omarchy.org/" }
-    ],
+    globalBookmarks: [{ title: "Omarchy Global", url: "https://omarchy.org/" }],
     externalBookmarks: [
-      { title: "Omarchy External", url: "https://omarchy.org/", sourceId: "ext-notes", sourceLabel: "notes.txt" }
+      {
+        title: "Omarchy External",
+        url: "https://omarchy.org/",
+        sourceId: "ext-notes",
+        sourceLabel: "notes.txt",
+      },
     ],
     browserBookmarks: [
-      { title: "Omarchy Brave", url: "https://omarchy.org/", sourceId: "brave", sourceLabel: "Brave" }
+      {
+        title: "Omarchy Brave",
+        url: "https://omarchy.org/",
+        sourceId: "brave",
+        sourceLabel: "Brave",
+      },
     ],
-    deduplicateUrls: false
+    deduplicateUrls: false,
   });
 
   assert.equal(merged.length, 3);
   assert.deepEqual(
     merged.map((item) => item.sourceId),
-    ["global", "ext-notes", "brave"]
+    ["global", "ext-notes", "brave"],
   );
   assert.equal(new Set(merged.map((item) => item.id)).size, 3);
 });
@@ -293,18 +301,20 @@ test("Bookmarks.sourceOptions always puts all first, global second, then present
   const emptyOptions = Bookmarks.sourceOptions([]);
   assert.deepEqual(emptyOptions, [
     { id: "all", label: "All", count: 0 },
-    { id: "global", label: "Global", count: 0 }
+    { id: "global", label: "Global", count: 0 },
   ]);
 
   const entries = Bookmarks.mergeBookmarks({
     globalBookmarks: [{ title: "G1", url: "https://a.example/" }],
-    externalBookmarks: [{ title: "E1", url: "https://b.example/", sourceId: "ext-1", sourceLabel: "work.toml" }],
+    externalBookmarks: [
+      { title: "E1", url: "https://b.example/", sourceId: "ext-1", sourceLabel: "work.toml" },
+    ],
     browserBookmarks: [
       { title: "B1", url: "https://c.example/", sourceId: "vivaldi", sourceLabel: "Vivaldi" },
       { title: "B2", url: "https://d.example/", sourceId: "brave", sourceLabel: "Brave" },
-      { title: "B3", url: "https://e.example/", sourceId: "vivaldi", sourceLabel: "Vivaldi" }
+      { title: "B3", url: "https://e.example/", sourceId: "vivaldi", sourceLabel: "Vivaldi" },
     ],
-    deduplicateUrls: true
+    deduplicateUrls: true,
   });
 
   assert.deepEqual(Bookmarks.sourceOptions(entries), [
@@ -312,7 +322,7 @@ test("Bookmarks.sourceOptions always puts all first, global second, then present
     { id: "global", label: "Global", count: 1 },
     { id: "ext-1", label: "work.toml", count: 1 },
     { id: "vivaldi", label: "Vivaldi", count: 2 },
-    { id: "brave", label: "Brave", count: 1 }
+    { id: "brave", label: "Brave", count: 1 },
   ]);
 });
 
@@ -323,21 +333,21 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
       {
         title: "GitHub Feed",
         url: "https://github.com/explore",
-        tags: ["code"]
+        tags: ["code"],
       },
       {
         title: "Gmail: From sender",
         url: "https://mail.google.com/mail/u/0/#search/from%3A{input}",
         prompt: "Sender email address or domain",
         alias: "gf",
-        tags: ["mail", "search"]
+        tags: ["mail", "search"],
       },
       {
         title: "Google Fonts",
         url: "https://fonts.google.com/",
         alias: "gfonts",
-        tags: ["typography"]
-      }
+        tags: ["typography"],
+      },
     ],
     browserBookmarks: [
       {
@@ -345,23 +355,23 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
         url: "https://wiki.hyprland.org/",
         folder: "Dev / Wayland",
         sourceId: "brave",
-        sourceLabel: "Brave"
+        sourceLabel: "Brave",
       },
       {
         title: "Package Registry",
         url: "https://crates.io/search?q={input}",
         folder: "Rust",
         sourceId: "vivaldi",
-        sourceLabel: "Vivaldi"
-      }
+        sourceLabel: "Vivaldi",
+      },
     ],
-    deduplicateUrls: true
+    deduplicateUrls: true,
   });
 
   // Even with high frecency on GitHub Feed, exact alias "gf" ranks Gmail: From sender first
   const frecencyMap = {
     "https://github.com/explore": { count: 25, lastUsed: nowMs - 1000 },
-    "https://crates.io/search?q={input}": { count: 10, lastUsed: nowMs - 1000 }
+    "https://crates.io/search?q={input}": { count: 10, lastUsed: nowMs - 1000 },
   };
 
   const aliasRank = Ranker.rankBookmarks({
@@ -371,7 +381,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     frecencyMap,
     nowMs,
     maxResults: 10,
-    deps: { Frecency }
+    deps: { Frecency },
   });
   assert.ok(aliasRank.totalMatched >= 2);
   assert.equal(aliasRank.items[0].title, "Gmail: From sender");
@@ -382,7 +392,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     query: "typography",
     sourceFilter: "all",
     frecencyMap,
-    nowMs
+    nowMs,
   });
   assert.equal(tagRank.totalMatched, 1);
   assert.equal(tagRank.items[0].title, "Google Fonts");
@@ -393,7 +403,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     query: "Dev / Wayland",
     sourceFilter: "all",
     frecencyMap,
-    nowMs
+    nowMs,
   });
   assert.equal(folderRank.totalMatched, 1);
   assert.equal(folderRank.items[0].title, "Compositor Docs");
@@ -404,7 +414,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     query: "crates.io",
     sourceFilter: "all",
     frecencyMap,
-    nowMs
+    nowMs,
   });
   assert.equal(urlRank.totalMatched, 1);
   assert.equal(urlRank.items[0].title, "Package Registry");
@@ -415,7 +425,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     query: "",
     sourceFilter: "brave",
     frecencyMap,
-    nowMs
+    nowMs,
   });
   assert.equal(braveOnly.totalMatched, 1);
   assert.equal(braveOnly.items[0].sourceId, "brave");
@@ -427,7 +437,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     sourceFilter: "all",
     frecencyMap,
     nowMs,
-    maxResults: 2
+    maxResults: 2,
   });
   assert.equal(capped.totalMatched, 5);
   assert.equal(capped.items.length, 2);
@@ -441,7 +451,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     query: "gfo",
     sourceFilter: "all",
     frecencyMap,
-    nowMs
+    nowMs,
   });
   assert.equal(prefixAlias.items[0].title, "Google Fonts");
 
@@ -450,7 +460,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     query: "dev wayland",
     sourceFilter: "all",
     frecencyMap,
-    nowMs
+    nowMs,
   });
   assert.equal(multiToken.totalMatched, 1);
   assert.equal(multiToken.items[0].title, "Compositor Docs");
@@ -462,7 +472,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     sourceFilter: "all",
     frecencyMap,
     nowMs,
-    maxResults: 0
+    maxResults: 0,
   });
   assert.equal(zeroCap.totalMatched, 5);
   assert.deepEqual(zeroCap.items, []);
@@ -473,7 +483,7 @@ test("Ranker.rankBookmarks boosts alias matches, matches across fields, filters 
     query: "zzzznotfound",
     sourceFilter: "all",
     frecencyMap,
-    nowMs
+    nowMs,
   });
   assert.equal(noMatch.totalMatched, 0);
   assert.deepEqual(noMatch.items, []);
@@ -494,7 +504,7 @@ test("Bookmarks and Ranker run in QML-like JS context without require/module usi
       Boolean,
       RegExp,
       isFinite,
-      encodeURIComponent
+      encodeURIComponent,
     });
     vm.runInContext(fs.readFileSync(path.join(coreDir, filename), "utf8"), ctx, { filename });
     return ctx;
@@ -505,19 +515,16 @@ test("Bookmarks and Ranker run in QML-like JS context without require/module usi
   const bookmarksCtx = loadIntoSandbox("Bookmarks.js");
   const rankerCtx = loadIntoSandbox("Ranker.js");
 
-  const flattened = bookmarksCtx.flattenChromiumBookmarks(
-    sampleChromiumTree(),
-    "brave",
-    "Brave",
-    { Schema: schemaCtx }
-  );
+  const flattened = bookmarksCtx.flattenChromiumBookmarks(sampleChromiumTree(), "brave", "Brave", {
+    Schema: schemaCtx,
+  });
   assert.equal(flattened.length, 4);
 
   const merged = bookmarksCtx.mergeBookmarks({
     globalBookmarks: [{ title: "Omarchy", url: "https://omarchy.org/", alias: "om" }],
     browserBookmarks: flattened,
     deduplicateUrls: true,
-    deps: { Schema: schemaCtx }
+    deps: { Schema: schemaCtx },
   });
   assert.equal(merged.length, 4);
 
@@ -528,7 +535,7 @@ test("Bookmarks and Ranker run in QML-like JS context without require/module usi
     frecencyMap: { "https://archlinux.org/": { count: 20, lastUsed: 1796411200000 } },
     nowMs: 1796411200000,
     maxResults: 5,
-    deps: { Frecency: frecencyCtx }
+    deps: { Frecency: frecencyCtx },
   });
   assert.equal(ranked.items[0].title, "Omarchy");
 });

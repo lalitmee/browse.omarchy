@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check JS and JSON with Biome
+        uses: biomejs/setup-biome@v2
+        with:
+          version: "2.6.10"
+
+      - name: Run Biome check
+        run: biome check .
+
+      - name: Check Python with Ruff
+        uses: astral-sh/ruff-action@v3
+        with:
+          args: "check ."
+
+      - name: Check Python formatting with Ruff
+        uses: astral-sh/ruff-action@v3
+        with:
+          args: "format --check ."
+
+      - name: Check shell scripts with ShellCheck
+        run: shellcheck bin/browse tests/*.sh
+
+      - name: Run JavaScript unit and UI guard tests
+        run: node --test tests/*.test.js
+
+      - name: Run Python helper unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run CLI wrapper tests
+        run: bash tests/cli.test.sh
+
+      - name: Run static QML service contract checks
+        run: bash tests/qml_services_check.sh
+
+  commitlint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate conventional commits
+        uses: wagoid/commitlint-github-action@v6

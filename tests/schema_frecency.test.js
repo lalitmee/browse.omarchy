@@ -31,43 +31,28 @@ test("Schema.hasInputPlaceholder detects {input} and %s", () => {
 test("Schema.expandUrlTemplate encodes query and replaces all placeholders", () => {
   assert.equal(
     Schema.expandUrlTemplate("https://github.com/search?q={input}&type=code", "a&b #1/2"),
-    "https://github.com/search?q=a%26b%20%231%2F2&type=code"
+    "https://github.com/search?q=a%26b%20%231%2F2&type=code",
   );
   assert.equal(
     Schema.expandUrlTemplate("https://devdocs.io/#q=%s", "flex box"),
-    "https://devdocs.io/#q=flex%20box"
+    "https://devdocs.io/#q=flex%20box",
   );
   assert.equal(
     Schema.expandUrlTemplate("https://example.com/?a={input}&b={input}", "x y"),
-    "https://example.com/?a=x%20y&b=x%20y"
+    "https://example.com/?a=x%20y&b=x%20y",
   );
   assert.equal(
     Schema.expandUrlTemplate("https://example.com/?a={input}&b=%s", "$100 $&"),
-    "https://example.com/?a=%24100%20%24%26&b=%24100%20%24%26"
+    "https://example.com/?a=%24100%20%24%26&b=%24100%20%24%26",
   );
 });
 
 test("Schema.expandUrlTemplate enforces empty query and safe URL guards", () => {
-  assert.equal(
-    Schema.expandUrlTemplate("https://www.google.com/search?q={input}", "   "),
-    null
-  );
-  assert.equal(
-    Schema.expandUrlTemplate("https://devdocs.io/#q=%s", ""),
-    null
-  );
-  assert.equal(
-    Schema.expandUrlTemplate("javascript:alert('{input}')", "1"),
-    null
-  );
-  assert.equal(
-    Schema.expandUrlTemplate("file:///etc/passwd", ""),
-    null
-  );
-  assert.equal(
-    Schema.expandUrlTemplate("https://omarchy.org/", ""),
-    "https://omarchy.org/"
-  );
+  assert.equal(Schema.expandUrlTemplate("https://www.google.com/search?q={input}", "   "), null);
+  assert.equal(Schema.expandUrlTemplate("https://devdocs.io/#q=%s", ""), null);
+  assert.equal(Schema.expandUrlTemplate("javascript:alert('{input}')", "1"), null);
+  assert.equal(Schema.expandUrlTemplate("file:///etc/passwd", ""), null);
+  assert.equal(Schema.expandUrlTemplate("https://omarchy.org/", ""), "https://omarchy.org/");
 });
 
 test("Schema.normalizeConfig supplies Spec 5.5 defaults and preserves valid overrides", () => {
@@ -84,7 +69,7 @@ test("Schema.normalizeConfig supplies Spec 5.5 defaults and preserves valid over
     "google-chrome": false,
     chromium: false,
     firefox: false,
-    zen: false
+    zen: false,
   });
 
   const custom = Schema.normalizeConfig({
@@ -93,7 +78,7 @@ test("Schema.normalizeConfig supplies Spec 5.5 defaults and preserves valid over
     syncBrowsers: { brave: true, zen: true },
     deduplicateUrls: false,
     externalBookmarkFiles: [" /tmp/work.json ", "", 42],
-    maxResults: 25
+    maxResults: 25,
   });
   assert.equal(custom.onboardingCompleted, true);
   assert.equal(custom.defaultBrowser, "brave");
@@ -126,14 +111,23 @@ test("Schema.normalizeConfig supplies Spec 5.5 defaults and preserves valid over
 
 test("Schema.validateBookmarkInput validates required fields, URL safety, and prompt defaults", () => {
   assert.equal(Schema.validateBookmarkInput(null).ok, false);
-  assert.equal(Schema.validateBookmarkInput({ title: "  ", url: "https://omarchy.org/" }).ok, false);
+  assert.equal(
+    Schema.validateBookmarkInput({ title: "  ", url: "https://omarchy.org/" }).ok,
+    false,
+  );
   assert.equal(Schema.validateBookmarkInput({ title: "Test", url: "" }).ok, false);
-  assert.equal(Schema.validateBookmarkInput({ title: "XSS", url: "javascript:alert(1)" }).ok, false);
-  assert.equal(Schema.validateBookmarkInput({ title: "Local", url: "file:///etc/passwd" }).ok, false);
+  assert.equal(
+    Schema.validateBookmarkInput({ title: "XSS", url: "javascript:alert(1)" }).ok,
+    false,
+  );
+  assert.equal(
+    Schema.validateBookmarkInput({ title: "Local", url: "file:///etc/passwd" }).ok,
+    false,
+  );
 
   const paramDefaultPrompt = Schema.validateBookmarkInput({
     title: "Search Docs",
-    url: "https://devdocs.io/#q=%s"
+    url: "https://devdocs.io/#q=%s",
   });
   assert.equal(paramDefaultPrompt.ok, true);
   assert.deepEqual(paramDefaultPrompt.value, {
@@ -142,14 +136,14 @@ test("Schema.validateBookmarkInput validates required fields, URL safety, and pr
     prompt: "Enter query…",
     browser: "default",
     alias: "",
-    tags: []
+    tags: [],
   });
 
   const staticBookmark = Schema.validateBookmarkInput({
     title: "  Omarchy  ",
     url: " https://omarchy.org/ ",
     alias: " om ",
-    tags: ["linux", " ", 123]
+    tags: ["linux", " ", 123],
   });
   assert.equal(staticBookmark.ok, true);
   assert.deepEqual(staticBookmark.value, {
@@ -158,14 +152,14 @@ test("Schema.validateBookmarkInput validates required fields, URL safety, and pr
     prompt: "",
     browser: "default",
     alias: "om",
-    tags: ["linux"]
+    tags: ["linux"],
   });
 
   const explicitPrompt = Schema.validateBookmarkInput({
     title: "GitHub Code",
     url: "https://github.com/search?q={input}&type=code",
     prompt: "Code keywords",
-    browser: "brave"
+    browser: "brave",
   });
   assert.equal(explicitPrompt.ok, true);
   assert.equal(explicitPrompt.value.prompt, "Code keywords");
@@ -177,8 +171,8 @@ test("Schema.normalizeBookmarks filters invalid entries and accepts defaults/boo
     bookmarks: [
       { title: "Valid", url: "https://omarchy.org/" },
       { title: "Unsafe", url: "javascript:alert(1)" },
-      { title: "", url: "https://example.com/" }
-    ]
+      { title: "", url: "https://example.com/" },
+    ],
   });
   assert.equal(normalized.version, 1);
   assert.equal(normalized.bookmarks.length, 1);
@@ -198,23 +192,32 @@ test("Schema.normalizeState normalizes frecency entries and promptHistory safely
     frecency: {
       "https://omarchy.org/": { count: 4.8, lastUsed: 1700000000000 },
       "https://bad.example/": { count: -2, lastUsed: "nope" },
-      "": { count: 1, lastUsed: 100 }
+      "": { count: 1, lastUsed: 100 },
     },
     promptHistory: {
-      "https://github.com/search?q={input}&type=repositories": [" dotfiles ", "omarchy", "dotfiles", "", 42]
-    }
+      "https://github.com/search?q={input}&type=repositories": [
+        " dotfiles ",
+        "omarchy",
+        "dotfiles",
+        "",
+        42,
+      ],
+    },
   });
   assert.equal(state.version, 1);
   assert.deepEqual(state.frecency["https://omarchy.org/"], {
     count: 4,
-    lastUsed: 1700000000000
+    lastUsed: 1700000000000,
   });
   assert.deepEqual(state.frecency["https://bad.example/"], {
     count: 0,
-    lastUsed: 0
+    lastUsed: 0,
   });
   assert.equal(state.frecency[""], undefined);
-  assert.deepEqual(state.promptHistory["https://github.com/search?q={input}&type=repositories"], ["dotfiles", "omarchy"]);
+  assert.deepEqual(state.promptHistory["https://github.com/search?q={input}&type=repositories"], [
+    "dotfiles",
+    "omarchy",
+  ]);
 });
 
 test("Frecency.recordLaunch increments count, updates lastUsed, records promptHistory, and does not mutate input state", () => {
@@ -230,10 +233,23 @@ test("Frecency.recordLaunch increments count, updates lastUsed, records promptHi
   assert.deepEqual(s1.frecency["https://omarchy.org/"], { count: 1, lastUsed: t1 });
   assert.deepEqual(s2.frecency["https://omarchy.org/"], { count: 2, lastUsed: t2 });
 
-  const s3 = Frecency.recordLaunch(s2, "https://github.com/search?q={input}", t2, "lalitmee/dotfiles");
+  const s3 = Frecency.recordLaunch(
+    s2,
+    "https://github.com/search?q={input}",
+    t2,
+    "lalitmee/dotfiles",
+  );
   const s4 = Frecency.recordLaunch(s3, "https://github.com/search?q={input}", t2 + 1000, "omarchy");
-  const s5 = Frecency.recordLaunch(s4, "https://github.com/search?q={input}", t2 + 2000, "lalitmee/dotfiles");
-  assert.deepEqual(s5.promptHistory["https://github.com/search?q={input}"], ["lalitmee/dotfiles", "omarchy"]);
+  const s5 = Frecency.recordLaunch(
+    s4,
+    "https://github.com/search?q={input}",
+    t2 + 2000,
+    "lalitmee/dotfiles",
+  );
+  assert.deepEqual(s5.promptHistory["https://github.com/search?q={input}"], [
+    "lalitmee/dotfiles",
+    "omarchy",
+  ]);
 });
 
 test("Frecency.score ranks recent and frequent items higher than stale or unvisited items", () => {

@@ -19,7 +19,7 @@ test("ViewState.onShow resets sessionBrowserOverride and routes onboarding iff n
     actionPanelOpen: true,
     confirmDeleteOpen: true,
     view: "prompt",
-    promptQuery: "omarchy"
+    promptQuery: "omarchy",
   });
   state = ViewState.onHide(state);
   assert.equal(state.shown, false);
@@ -50,12 +50,16 @@ test("ViewState.onShow resets sessionBrowserOverride and routes onboarding iff n
 test("ViewState.unwindEscape unwinds actionPanel -> confirmDelete -> prompt -> editor -> settings -> hide", () => {
   // 1. Cascading overlays on prompt: actionPanel -> confirmDelete -> prompt -> search
   let state = ViewState.onShow(ViewState.createState(), { needsOnboarding: false });
-  state = ViewState.enterPrompt(state, { title: "GitHub", url: "https://github.com/search?q={input}" }, true);
+  state = ViewState.enterPrompt(
+    state,
+    { title: "GitHub", url: "https://github.com/search?q={input}" },
+    true,
+  );
   state = Object.assign({}, state, {
     promptQuery: "wayland",
     confirmDeleteOpen: true,
     confirmTarget: { title: "X" },
-    actionPanelOpen: true
+    actionPanelOpen: true,
   });
 
   let step = ViewState.unwindEscape(state);
@@ -81,7 +85,10 @@ test("ViewState.unwindEscape unwinds actionPanel -> confirmDelete -> prompt -> e
   assert.equal(step.state.shown, true);
 
   // 2. Editor -> search
-  state = ViewState.openEditor(step.state, "edit", 2, { title: "Docs", url: "https://omarchy.org/" });
+  state = ViewState.openEditor(step.state, "edit", 2, {
+    title: "Docs",
+    url: "https://omarchy.org/",
+  });
   assert.equal(state.view, "editor");
   step = ViewState.unwindEscape(state);
   assert.equal(step.effect, "popEditor");
@@ -112,7 +119,10 @@ test("ViewState.unwindEscape handles onboarding startup skip vs settings rerun r
   assert.equal(startupEsc.state.view, "search");
   assert.equal(startupEsc.state.shown, true);
 
-  let settingsState = ViewState.onShow(ViewState.createState(), { needsOnboarding: false, initialView: "settings" });
+  let settingsState = ViewState.onShow(ViewState.createState(), {
+    needsOnboarding: false,
+    initialView: "settings",
+  });
   settingsState = ViewState.openOnboarding(settingsState, "settings");
   const rerunEsc = ViewState.unwindEscape(settingsState);
   assert.equal(rerunEsc.effect, "popOnboarding");
@@ -124,24 +134,24 @@ test("ViewState.openRawInEditor triggers hide callback strictly before openInEdi
   const events = [];
   const callbacks = {
     hide: () => events.push("hide"),
-    openInEditor: (target) => events.push("openInEditor:" + target)
+    openInEditor: (target) => events.push("openInEditor:" + target),
   };
 
-  let searchState = ViewState.onShow(ViewState.createState(), { needsOnboarding: false });
+  const searchState = ViewState.onShow(ViewState.createState(), { needsOnboarding: false });
   let res = ViewState.openRawInEditor(searchState, null, callbacks);
   assert.equal(res.target, "bookmarks");
   assert.equal(res.state.shown, false);
   assert.deepEqual(events, ["hide", "openInEditor:bookmarks"]);
 
   events.length = 0;
-  let editorState = ViewState.openEditor(searchState, "create", -1, null);
+  const editorState = ViewState.openEditor(searchState, "create", -1, null);
   res = ViewState.openRawInEditor(editorState, null, callbacks);
   assert.equal(res.target, "bookmarks");
   assert.equal(res.state.shown, false);
   assert.deepEqual(events, ["hide", "openInEditor:bookmarks"]);
 
   events.length = 0;
-  let settingsState = ViewState.openSettings(searchState);
+  const settingsState = ViewState.openSettings(searchState);
   res = ViewState.openRawInEditor(settingsState, null, callbacks);
   assert.equal(res.target, "config");
   assert.equal(res.state.shown, false);
@@ -152,12 +162,12 @@ test("ViewState browser cycling and launch precedence match Spec 5.7.4", () => {
   const openers = [
     { id: "system", name: "System Default (Omarchy)" },
     { id: "brave", name: "Brave" },
-    { id: "firefox", name: "Firefox" }
+    { id: "firefox", name: "Firefox" },
   ];
   const opts = ViewState.buildSessionBrowserOptions(openers);
   assert.deepEqual(
     opts.map((o) => o.id),
-    ["default", "brave", "firefox", "system"]
+    ["default", "brave", "firefox", "system"],
   );
 
   assert.equal(ViewState.cycleOption("default", opts, 1), "brave");
@@ -176,14 +186,35 @@ test("Launcher.qml and ui/LauncherWindow.qml wire required Omarchy 4.0 overlay a
   const launcherQml = fs.readFileSync(path.join(ROOT_DIR, "Launcher.qml"), "utf8");
   assert.match(launcherQml, /\bproperty\s+bool\s+opened:\s*false\b/);
   for (const fn of ["open", "close", "toggle", "show", "hide"]) {
-    assert.match(launcherQml, new RegExp(`\\bfunction\\s+${fn}\\s*\\(`), `Launcher.qml missing ${fn}()`);
+    assert.match(
+      launcherQml,
+      new RegExp(`\\bfunction\\s+${fn}\\s*\\(`),
+      `Launcher.qml missing ${fn}()`,
+    );
   }
   assert.match(launcherQml, /\bGlobalShortcut\s*\{[\s\S]*appid:\s*"browse"[\s\S]*name:\s*"toggle"/);
-  assert.match(launcherQml, /\bGlobalShortcut\s*\{[\s\S]*appid:\s*"browse"[\s\S]*name:\s*"new-bookmark"/);
+  assert.match(
+    launcherQml,
+    /\bGlobalShortcut\s*\{[\s\S]*appid:\s*"browse"[\s\S]*name:\s*"new-bookmark"/,
+  );
   assert.match(launcherQml, /\bGlobalShortcut\s*\{[\s\S]*appid:\s*"browse"[\s\S]*name:\s*"tabs"/);
   assert.match(launcherQml, /\bIpcHandler\s*\{[\s\S]*target:\s*"browse"/);
-  for (const ipcFn of ["toggle", "newBookmark", "tabs", "show", "hide", "search", "openSettings", "reload", "ping"]) {
-    assert.match(launcherQml, new RegExp(`\\bfunction\\s+${ipcFn}\\s*\\([^)]*\\)\\s*:\\s*string\\b`), `IpcHandler missing ${ipcFn}(): string`);
+  for (const ipcFn of [
+    "toggle",
+    "newBookmark",
+    "tabs",
+    "show",
+    "hide",
+    "search",
+    "openSettings",
+    "reload",
+    "ping",
+  ]) {
+    assert.match(
+      launcherQml,
+      new RegExp(`\\bfunction\\s+${ipcFn}\\s*\\([^)]*\\)\\s*:\\s*string\\b`),
+      `IpcHandler missing ${ipcFn}(): string`,
+    );
   }
 
   const winQml = fs.readFileSync(path.join(ROOT_DIR, "ui", "LauncherWindow.qml"), "utf8");
@@ -208,9 +239,9 @@ test("Launcher.qml and ui/LauncherWindow.qml wire required Omarchy 4.0 overlay a
 });
 
 test("ViewState supports tabs and editor initialView plus toggleTabs", () => {
-  let state = ViewState.onShow(ViewState.createState(), {
+  const state = ViewState.onShow(ViewState.createState(), {
     needsOnboarding: false,
-    initialView: "tabs"
+    initialView: "tabs",
   });
   assert.equal(state.view, "tabs");
   assert.equal(state.shown, true);
@@ -228,7 +259,7 @@ test("ViewState supports tabs and editor initialView plus toggleTabs", () => {
 
   const editorInitial = ViewState.onShow(ViewState.createState(), {
     needsOnboarding: false,
-    initialView: "editor"
+    initialView: "editor",
   });
   assert.equal(editorInitial.view, "editor");
   assert.equal(editorInitial.editorMode, "create");

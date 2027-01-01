@@ -10,11 +10,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HELPER_PATH = REPO_ROOT / "bin" / "browse-helper.py"
 sys.path.insert(0, str(HELPER_PATH.parent))
-import browse_tab_runtime
+import browse_tab_runtime  # noqa: E402
 
 
 def make_executable(path: Path, content: str) -> None:
@@ -163,11 +162,15 @@ class BrowseHelperTests(unittest.TestCase):
             root = Path(tmp)
             home = root / "home"
             config_home = root / "config"
-            brave_bookmarks = config_home / "BraveSoftware" / "Brave-Browser" / "Default" / "Bookmarks"
+            brave_bookmarks = (
+                config_home / "BraveSoftware" / "Brave-Browser" / "Default" / "Bookmarks"
+            )
             brave_bookmarks.parent.mkdir(parents=True)
             brave_bookmarks.write_text('{"roots": {}}', encoding="utf-8")
 
-            chrome_account_bookmarks = config_home / "google-chrome" / "Default" / "AccountBookmarks"
+            chrome_account_bookmarks = (
+                config_home / "google-chrome" / "Default" / "AccountBookmarks"
+            )
             chrome_account_bookmarks.parent.mkdir(parents=True)
             chrome_account_bookmarks.write_text('{"roots": {}}', encoding="utf-8")
 
@@ -351,23 +354,31 @@ class BrowseHelperTests(unittest.TestCase):
             by_url = {e["url"]: e for e in ext}
             self.assertEqual(len(ext), 8)
 
-            self.assertEqual(by_url["https://github.com/search?q=%s&type=code"]["title"], "Search Code")
+            self.assertEqual(
+                by_url["https://github.com/search?q=%s&type=code"]["title"], "Search Code"
+            )
             self.assertEqual(by_url["https://github.com/search?q=%s&type=code"]["folder"], "github")
             self.assertTrue(by_url["https://github.com/search?q=%s&type=code"]["parameterized"])
             self.assertEqual(by_url["https://omarchy.org/"]["sourceLabel"], "nvim.json")
 
-            self.assertEqual(by_url["https://www.google.com/search?q=%s"]["sourceLabel"], "work.yaml")
+            self.assertEqual(
+                by_url["https://www.google.com/search?q=%s"]["sourceLabel"], "work.yaml"
+            )
             self.assertEqual(
                 by_url["https://plugins.omarchy.org/?q={input}#catalog"]["folder"],
                 "Dev",
             )
-            self.assertTrue(by_url["https://plugins.omarchy.org/?q={input}#catalog"]["parameterized"])
+            self.assertTrue(
+                by_url["https://plugins.omarchy.org/?q={input}#catalog"]["parameterized"]
+            )
 
             self.assertEqual(by_url["https://wiki.archlinux.org/"]["folder"], "Docs / Arch")
             self.assertEqual(by_url["https://crates.io/search?q=%s"]["sourceLabel"], "refs.toml")
 
             self.assertEqual(by_url["https://omarchy.org/news/"]["title"], "Omarchy: News")
-            self.assertEqual(by_url["https://pypi.org/search/?q=%s"]["title"], "https://pypi.org/search/?q=%s")
+            self.assertEqual(
+                by_url["https://pypi.org/search/?q=%s"]["title"], "https://pypi.org/search/?q=%s"
+            )
             self.assertTrue(by_url["https://pypi.org/search/?q=%s"]["parameterized"])
 
             # Also verify YAML list-of-bookmarks and version: 1 JSON format
@@ -390,13 +401,19 @@ class BrowseHelperTests(unittest.TestCase):
                     {
                         "version": 1,
                         "bookmarks": [
-                            {"title": "Omarchy Manual", "url": "https://omarchy.org/manual/", "alias": "om"}
+                            {
+                                "title": "Omarchy Manual",
+                                "url": "https://omarchy.org/manual/",
+                                "alias": "om",
+                            }
                         ],
                     }
                 ),
                 encoding="utf-8",
             )
-            proc2 = self.run_helper(["sync", "--external", str(yaml_list), "--external", str(v1_json)])
+            proc2 = self.run_helper(
+                ["sync", "--external", str(yaml_list), "--external", str(v1_json)]
+            )
             self.assertEqual(proc2.returncode, 0, msg=proc2.stderr)
             payload2 = json.loads(proc2.stdout)
             self.assertEqual(payload2["warnings"], [])
@@ -408,7 +425,9 @@ class BrowseHelperTests(unittest.TestCase):
     def test_atomic_write_json_rejects_invalid_and_preserves_existing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "bookmarks.json"
-            sentinel = '{"version": 1, "bookmarks": [{"title": "Keep", "url": "https://omarchy.org/"}]}\n'
+            sentinel = (
+                '{"version": 1, "bookmarks": [{"title": "Keep", "url": "https://omarchy.org/"}]}\n'
+            )
             dest.write_text(sentinel, encoding="utf-8")
 
             bad_proc = self.run_helper(
@@ -419,7 +438,10 @@ class BrowseHelperTests(unittest.TestCase):
             self.assertEqual(dest.read_text(encoding="utf-8"), sentinel)
             self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
 
-            new_obj = {"version": 1, "bookmarks": [{"title": "Updated", "url": "https://omarchy.org/manual/"}]}
+            new_obj = {
+                "version": 1,
+                "bookmarks": [{"title": "Updated", "url": "https://omarchy.org/manual/"}],
+            }
             good_proc = self.run_helper(
                 ["write-json", "--path", str(dest)],
                 stdin_text=json.dumps(new_obj),
@@ -494,7 +516,14 @@ class BrowseHelperTests(unittest.TestCase):
 
             log_file.unlink()
             brave_proc = self.run_helper(
-                ["launch", "--browser", "brave", "--private", "--url", "https://omarchy.org/manual/"],
+                [
+                    "launch",
+                    "--browser",
+                    "brave",
+                    "--private",
+                    "--url",
+                    "https://omarchy.org/manual/",
+                ],
                 env_overrides=base_env,
             )
             self.assertEqual(brave_proc.returncode, 0, msg=brave_proc.stderr)
@@ -529,7 +558,9 @@ class BrowseHelperTests(unittest.TestCase):
                 env_overrides=base_env,
             )
             self.assertEqual(default_proc.returncode, 0, msg=default_proc.stderr)
-            logged_default = wait_for_substrings(log_file, ("UWSM:-- brave https://omarchy.org/news/",))
+            logged_default = wait_for_substrings(
+                log_file, ("UWSM:-- brave https://omarchy.org/news/",)
+            )
             self.assertIn("UWSM:-- brave https://omarchy.org/news/", logged_default)
 
     def test_cli_list_and_cli_add_use_omarchy_config_dir_and_validate(self) -> None:
@@ -586,7 +617,9 @@ class BrowseHelperTests(unittest.TestCase):
                 env_overrides=env,
             )
             self.assertNotEqual(bad_add.returncode, 0)
-            self.assertEqual(len(json.loads(expected_file.read_text(encoding="utf-8"))["bookmarks"]), 1)
+            self.assertEqual(
+                len(json.loads(expected_file.read_text(encoding="utf-8"))["bookmarks"]), 1
+            )
 
             # Corrupt bookmarks.json must not be overwritten
             expected_file.write_text("{corrupt", encoding="utf-8")
@@ -646,7 +679,9 @@ class BrowseHelperTests(unittest.TestCase):
         def run_suggest(url: str, query: str, cache_dir: Path) -> dict:
             buf = io.StringIO()
             with patch("sys.stdout", buf):
-                rc = mod.main(["suggest", f"--url={url}", f"--query={query}", f"--cache-dir={cache_dir}"])
+                rc = mod.main(
+                    ["suggest", f"--url={url}", f"--query={query}", f"--cache-dir={cache_dir}"]
+                )
             self.assertEqual(rc, 0)
             return json.loads(buf.getvalue())
 
@@ -654,14 +689,27 @@ class BrowseHelperTests(unittest.TestCase):
             cache_dir = Path(tmp) / "cache"
 
             # 1. GitHub repos (also filters unsafe URLs)
-            gh_payload = json.dumps({
-                "items": [
-                    {"full_name": "lalitmee/dotfiles", "html_url": "https://github.com/lalitmee/dotfiles", "stargazers_count": 42, "description": "My dotfiles"},
-                    {"full_name": "bad/repo", "html_url": "javascript:alert(1)", "stargazers_count": 1},
-                ]
-            }).encode("utf-8")
+            gh_payload = json.dumps(
+                {
+                    "items": [
+                        {
+                            "full_name": "lalitmee/dotfiles",
+                            "html_url": "https://github.com/lalitmee/dotfiles",
+                            "stargazers_count": 42,
+                            "description": "My dotfiles",
+                        },
+                        {
+                            "full_name": "bad/repo",
+                            "html_url": "javascript:alert(1)",
+                            "stargazers_count": 1,
+                        },
+                    ]
+                }
+            ).encode("utf-8")
             with patch.object(mod.urllib.request, "urlopen", return_value=FakeResp(gh_payload)):
-                res = run_suggest("https://github.com/search?q={input}&type=repositories", "lalitmee", cache_dir)
+                res = run_suggest(
+                    "https://github.com/search?q={input}&type=repositories", "lalitmee", cache_dir
+                )
             self.assertTrue(res["ok"])
             self.assertEqual(res["provider"], "github-repos")
             self.assertEqual(len(res["items"]), 1)
@@ -669,28 +717,54 @@ class BrowseHelperTests(unittest.TestCase):
             self.assertEqual(res["items"][0]["badge"], "★ 42")
 
             # 2. Google autocomplete
-            goog_payload = json.dumps(["omarchy", ["omarchy linux", "omarchy plugins"]]).encode("utf-8")
+            goog_payload = json.dumps(["omarchy", ["omarchy linux", "omarchy plugins"]]).encode(
+                "utf-8"
+            )
             with patch.object(mod.urllib.request, "urlopen", return_value=FakeResp(goog_payload)):
                 res = run_suggest("https://www.google.com/search?q={input}", "omarchy", cache_dir)
             self.assertEqual(res["provider"], "google")
             self.assertEqual(res["items"][0]["title"], "omarchy linux")
-            self.assertEqual(res["items"][0]["url"], "https://www.google.com/search?q=omarchy%20linux")
+            self.assertEqual(
+                res["items"][0]["url"], "https://www.google.com/search?q=omarchy%20linux"
+            )
 
             # 3. Omarchy plugins catalog fetches once then reads cache
-            cat_payload = json.dumps({
-                "plugins": [
-                    {"id": "typecraft.omacast", "name": "omacast", "author": "typecraft", "description": "Launcher", "repositoryUrl": "https://github.com/typecraft/omacast"},
-                    {"id": "lalitmee.browse", "name": "browse.omarchy", "author": "lalitmee", "description": "Bookmarks", "repositoryUrl": "https://github.com/lalitmee/browse.omarchy"},
-                ]
-            }).encode("utf-8")
-            with patch.object(mod.urllib.request, "urlopen", return_value=FakeResp(cat_payload)) as mock_open:
-                res1 = run_suggest("https://plugins.omarchy.org/?q={input}#catalog", "browse", cache_dir)
+            cat_payload = json.dumps(
+                {
+                    "plugins": [
+                        {
+                            "id": "typecraft.omacast",
+                            "name": "omacast",
+                            "author": "typecraft",
+                            "description": "Launcher",
+                            "repositoryUrl": "https://github.com/typecraft/omacast",
+                        },
+                        {
+                            "id": "lalitmee.browse",
+                            "name": "browse.omarchy",
+                            "author": "lalitmee",
+                            "description": "Bookmarks",
+                            "repositoryUrl": "https://github.com/lalitmee/browse.omarchy",
+                        },
+                    ]
+                }
+            ).encode("utf-8")
+            with patch.object(
+                mod.urllib.request, "urlopen", return_value=FakeResp(cat_payload)
+            ) as mock_open:
+                res1 = run_suggest(
+                    "https://plugins.omarchy.org/?q={input}#catalog", "browse", cache_dir
+                )
                 self.assertEqual(mock_open.call_count, 1)
             self.assertEqual(len(res1["items"]), 1)
             self.assertEqual(res1["items"][0]["title"], "browse.omarchy")
 
-            with patch.object(mod.urllib.request, "urlopen", side_effect=RuntimeError("should use cache")):
-                res2 = run_suggest("https://plugins.omarchy.org/?q={input}#catalog", "omacast", cache_dir)
+            with patch.object(
+                mod.urllib.request, "urlopen", side_effect=RuntimeError("should use cache")
+            ):
+                res2 = run_suggest(
+                    "https://plugins.omarchy.org/?q={input}#catalog", "omacast", cache_dir
+                )
             self.assertEqual(len(res2["items"]), 1)
             self.assertEqual(res2["items"][0]["title"], "omacast")
 
@@ -807,7 +881,17 @@ class BrowseHelperTests(unittest.TestCase):
             t.start()
             try:
                 focus_proc = self.run_helper(
-                    ["focus-tab", "--pid", str(pid), "--window-id", "2", "--tab-id", "10", "--browser", "brave"],
+                    [
+                        "focus-tab",
+                        "--pid",
+                        str(pid),
+                        "--window-id",
+                        "2",
+                        "--tab-id",
+                        "10",
+                        "--browser",
+                        "brave",
+                    ],
                     env_overrides={"XDG_RUNTIME_DIR": tmp, "HYPRLAND_INSTANCE_SIGNATURE": ""},
                 )
                 self.assertEqual(focus_proc.returncode, 0, msg=focus_proc.stderr)

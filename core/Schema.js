@@ -1,13 +1,6 @@
 var SCHEMA_VERSION = 1;
 var DEFAULT_PROMPT = "Enter query\u2026";
-var KNOWN_SYNC_BROWSERS = [
-  "brave",
-  "vivaldi",
-  "google-chrome",
-  "chromium",
-  "firefox",
-  "zen"
-];
+var KNOWN_SYNC_BROWSERS = ["brave", "vivaldi", "google-chrome", "chromium", "firefox", "zen"];
 var WINDOW_SIZES = ["compact", "standard", "large"];
 var FONT_SIZES = ["compact", "standard", "large", "xlarge"];
 
@@ -23,6 +16,7 @@ function isSafeHttpUrl(url) {
     return false;
   }
   var trimmed = url.trim();
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: Reject control characters in untrusted URLs.
   if (!trimmed || /[\x00-\x1f\x7f\s]/.test(trimmed)) {
     return false;
   }
@@ -51,7 +45,7 @@ function expandUrlTemplate(url, input) {
   if (!hasInputPlaceholder(target)) {
     return target;
   }
-  var rawInput = (input === null || input === undefined) ? "" : String(input);
+  var rawInput = input === null || input === undefined ? "" : String(input);
   var trimmedInput = rawInput.trim();
   if (trimmedInput === "") {
     return null;
@@ -98,25 +92,34 @@ function validateBookmarkInput(entry) {
   }
 
   var rawPrompt = typeof entry.prompt === "string" ? entry.prompt.trim() : "";
-  var prompt = rawPrompt !== ""
-    ? rawPrompt
-    : (hasInputPlaceholder(url) ? DEFAULT_PROMPT : "");
+  var prompt = rawPrompt !== "" ? rawPrompt : hasInputPlaceholder(url) ? DEFAULT_PROMPT : "";
   var rawBrowser = typeof entry.browser === "string" ? entry.browser.trim() : "";
   var browser = rawBrowser !== "" ? rawBrowser : "default";
   var alias = typeof entry.alias === "string" ? entry.alias.trim() : "";
   var tags = normalizeStringArray(entry.tags);
-
-  return {
-    ok: true,
-    value: {
-      title: title,
-      url: url,
-      prompt: prompt,
-      browser: browser,
-      alias: alias,
-      tags: tags
-    }
+  var container = entry.container;
+  if (
+    container !== undefined &&
+    (browser !== "brave" ||
+      typeof container !== "string" ||
+      container.trim() === "" ||
+      container.length > 128 ||
+      container.split("").some(function (ch) {
+        return ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127;
+      }))
+  ) {
+    return { ok: false, error: "A named container requires Brave." };
+  }
+  var value = {
+    title: title,
+    url: url,
+    prompt: prompt,
+    browser: browser,
+    alias: alias,
+    tags: tags,
   };
+  if (container !== undefined) value.container = container.trim();
+  return { ok: true, value: value };
 }
 
 function normalizeSyncBrowsers(rawSync) {
@@ -143,12 +146,14 @@ function normalizeSyncBrowsers(rawSync) {
  */
 function normalizeConfig(raw) {
   var src = isPlainObject(raw) ? raw : {};
-  var defaultBrowser = (typeof src.defaultBrowser === "string" && src.defaultBrowser.trim() !== "")
-    ? src.defaultBrowser.trim()
-    : "system";
-  var maxResults = (typeof src.maxResults === "number" && isFinite(src.maxResults) && src.maxResults > 0)
-    ? Math.floor(src.maxResults)
-    : 100;
+  var defaultBrowser =
+    typeof src.defaultBrowser === "string" && src.defaultBrowser.trim() !== ""
+      ? src.defaultBrowser.trim()
+      : "system";
+  var maxResults =
+    typeof src.maxResults === "number" && isFinite(src.maxResults) && src.maxResults > 0
+      ? Math.floor(src.maxResults)
+      : 100;
   var rawWindowSize = typeof src.windowSize === "string" ? src.windowSize.trim().toLowerCase() : "";
   var windowSize = WINDOW_SIZES.indexOf(rawWindowSize) !== -1 ? rawWindowSize : "standard";
   var rawFontSize = typeof src.fontSize === "string" ? src.fontSize.trim().toLowerCase() : "";
@@ -156,15 +161,17 @@ function normalizeConfig(raw) {
 
   return {
     version: SCHEMA_VERSION,
-    onboardingCompleted: typeof src.onboardingCompleted === "boolean" ? src.onboardingCompleted : false,
+    onboardingCompleted:
+      typeof src.onboardingCompleted === "boolean" ? src.onboardingCompleted : false,
     defaultBrowser: defaultBrowser,
     syncBrowsers: normalizeSyncBrowsers(src.syncBrowsers),
     deduplicateUrls: typeof src.deduplicateUrls === "boolean" ? src.deduplicateUrls : true,
     windowSize: windowSize,
     fontSize: fontSize,
-    liveInputSuggestions: typeof src.liveInputSuggestions === "boolean" ? src.liveInputSuggestions : true,
+    liveInputSuggestions:
+      typeof src.liveInputSuggestions === "boolean" ? src.liveInputSuggestions : true,
     externalBookmarkFiles: normalizeStringArray(src.externalBookmarkFiles),
-    maxResults: maxResults
+    maxResults: maxResults,
   };
 }
 
@@ -189,7 +196,7 @@ function normalizeBookmarks(raw) {
 
   return {
     version: SCHEMA_VERSION,
-    bookmarks: bookmarks
+    bookmarks: bookmarks,
   };
 }
 
@@ -209,15 +216,17 @@ function normalizeState(raw) {
       if (!isPlainObject(entry)) {
         continue;
       }
-      var count = (typeof entry.count === "number" && isFinite(entry.count) && entry.count >= 0)
-        ? Math.floor(entry.count)
-        : 0;
-      var lastUsed = (typeof entry.lastUsed === "number" && isFinite(entry.lastUsed) && entry.lastUsed >= 0)
-        ? entry.lastUsed
-        : 0;
+      var count =
+        typeof entry.count === "number" && isFinite(entry.count) && entry.count >= 0
+          ? Math.floor(entry.count)
+          : 0;
+      var lastUsed =
+        typeof entry.lastUsed === "number" && isFinite(entry.lastUsed) && entry.lastUsed >= 0
+          ? entry.lastUsed
+          : 0;
       frecency[url] = {
         count: count,
-        lastUsed: lastUsed
+        lastUsed: lastUsed,
       };
     }
   }
@@ -251,7 +260,7 @@ function normalizeState(raw) {
   return {
     version: SCHEMA_VERSION,
     frecency: frecency,
-    promptHistory: promptHistory
+    promptHistory: promptHistory,
   };
 }
 
@@ -263,6 +272,6 @@ if (typeof module !== "undefined" && module.exports) {
     isSafeHttpUrl: isSafeHttpUrl,
     hasInputPlaceholder: hasInputPlaceholder,
     expandUrlTemplate: expandUrlTemplate,
-    validateBookmarkInput: validateBookmarkInput
+    validateBookmarkInput: validateBookmarkInput,
   };
 }

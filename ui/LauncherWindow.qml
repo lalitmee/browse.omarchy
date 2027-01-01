@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
@@ -378,6 +379,19 @@ PanelWindow {
 
   function isTabsView() {
     return window.activeView === "tabs"
+  }
+
+  readonly property bool offerTabSetup: window.activeView === "tabs" && window.sync !== null
+    && !window.sync.tabsLoading && window.sync.connectedTabBrowsers.length === 0 && window.displayRows.length === 0
+
+  readonly property bool hasConnectedTabBrowser: !!window.sync && window.sync.connectedTabBrowsers.length > 0
+
+  function openTabSetup() {
+    if (window.activeView !== "tabs" || !(window.offerTabSetup || window.hasConnectedTabBrowser)) return
+    var next = ViewState.cloneState(window.viewState)
+    next.view = "tabSetup"
+    window._updateState(next)
+    tabSetup.open()
   }
 
   function openTabsView() {
@@ -992,10 +1006,14 @@ PanelWindow {
       window.promptEntry.browser,
       window.currentConfig.defaultBrowser
     )
+    if (window.promptEntry.container && (isPrivate || targetBrowser !== "brave")) {
+      window.showNotice("Container bookmarks must open in Brave without incognito or browser override.", true)
+      return false
+    }
     if (window.store) {
       window.store.recordLaunch(window.promptEntry.url, String(pEntry.queryInput || window.viewState.promptQuery || ""))
     }
-    if (window.sync && window.sync.launchUrl(targetUrl, targetBrowser, Boolean(isPrivate))) {
+    if (window.sync && window.sync.launchUrl(targetUrl, targetBrowser, Boolean(isPrivate), window.promptEntry.container)) {
       window.dismissRequested()
       return true
     }
@@ -1022,10 +1040,14 @@ PanelWindow {
       window.currentConfig.defaultBrowser
     )
 
+    if (entry.container && (isPrivate || targetBrowser !== "brave")) {
+      window.showNotice("Container bookmarks must open in Brave without incognito or browser override.", true)
+      return false
+    }
     if (window.store) {
       window.store.recordLaunch(entry.url, entry.parameterized ? String(rawInput || "") : "")
     }
-    if (window.sync && window.sync.launchUrl(expanded, targetBrowser, Boolean(isPrivate))) {
+    if (window.sync && window.sync.launchUrl(expanded, targetBrowser, Boolean(isPrivate), entry.container)) {
       window.dismissRequested()
       return true
     }
@@ -1074,6 +1096,10 @@ PanelWindow {
 
   function openEditForEntry(entry) {
     if (!entry) return
+    if (entry.container) {
+      window.showNotice("Edit container bookmarks in their source file.", true)
+      return
+    }
     if (entry.sourceKind === "global" && entry.globalIndex >= 0) {
       window._updateState(ViewState.openEditor(window.viewState, "edit", entry.globalIndex, entry))
       quicklinkForm.loadForEdit(entry.globalIndex, entry)
@@ -1134,6 +1160,10 @@ PanelWindow {
   }
 
   function handleEscape() {
+    if (window.activeView === "tabSetup") {
+      window.openTabsView()
+      return
+    }
     var res = ViewState.unwindEscape(window.viewState)
     if (res.effect === "closeActionPanel") {
       actionPanel.reset()
@@ -1397,6 +1427,14 @@ PanelWindow {
     }
 
     if (window.activeView === "tabs") {
+      if (window.hasConnectedTabBrowser && ctrl && !alt && !shift && !meta && key === Qt.Key_B) {
+        window.openTabSetup()
+        return true
+      }
+      if (window.offerTabSetup && enter && event.modifiers === Qt.NoModifier) {
+        window.openTabSetup()
+        return true
+      }
       if (ctrl && !alt && !shift && !meta && key === Qt.Key_T) {
         window.toggleTabsMode()
         return true
@@ -1680,6 +1718,14 @@ PanelWindow {
           anchors.rightMargin: Style.space(14)
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(6)
+
+          Controls.Button {
+            visible: window.activeView === "tabs" && window.hasConnectedTabBrowser
+            anchors.verticalCenter: parent.verticalCenter
+            text: strings.t("tabs.connectAnother", "Connect another browser (Ctrl+B)")
+            font.pixelSize: window.fontTokens.caption
+            onClicked: window.openTabSetup()
+          }
 
           Rectangle {
             id: sourcePill
@@ -2098,7 +2144,7 @@ PanelWindow {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: window.activeView === "tabs"
-              ? strings.t("tabs.emptyTitle", "No matching open tabs")
+              ? (window.offerTabSetup ? strings.t("tabs.disconnected", "No browser connected") : strings.t("tabs.emptyTitle", "No matching open tabs"))
               : strings.t("search.emptyTitle", "No matching bookmarks")
             color: Commons.Color.menu.text
             font.family: Style.font.menuFamily
@@ -2113,12 +2159,19 @@ PanelWindow {
             text: window.activeView === "tabs"
               ? ((window.sync && Array.isArray(window.sync.connectedTabBrowsers) && window.sync.connectedTabBrowsers.length > 0)
                   ? strings.t("tabs.emptyFiltered", "No open tabs match your filter.")
-                  : strings.t("tabs.emptyNoBridge", "See Browser Tabs Mode in the browse.omarchy README to set up the companion extension."))
+                  : strings.t("tabs.connectHelp", "Connect a browser to search its open tabs."))
               : strings.t("search.emptySubtitle", "Try another search or press ^N to create a bookmark.")
             color: Commons.Color.menu.text
             opacity: 0.6
             font.family: Style.font.menuFamily
             font.pixelSize: window.fontTokens.body
+          }
+          Controls.Button {
+            visible: window.offerTabSetup
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: strings.t("tabs.connectAction", "Connect browsers (Enter)")
+            font.pixelSize: window.fontTokens.body
+            onClicked: window.openTabSetup()
           }
         }
 
@@ -2327,6 +2380,19 @@ PanelWindow {
       onEditRawRequested: window.openRawInEditor("bookmarks")
 
       onCancelled: window.handleEscape()
+    }
+
+    OnboardingView {
+      id: tabSetup
+      visible: window.activeView === "tabSetup"
+      anchors.fill: onboardingView
+      tabsOnly: true
+      connectedBrowsers: window.sync ? window.sync.connectedTabBrowsers : []
+      openers: window.sync ? window.sync.openers : []
+      translations: strings
+      fontTokens: window.fontTokens
+      onCompleted: if (visible) window.openTabsView()
+      onSkipped: window.openTabsView()
     }
 
     // Pushed View: First-Run Onboarding

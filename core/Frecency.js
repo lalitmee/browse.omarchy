@@ -8,18 +8,18 @@ function score(entry, nowMs) {
   if (!entry || typeof entry !== "object") {
     return 0;
   }
-  var count = (typeof entry.count === "number" && isFinite(entry.count) && entry.count > 0)
-    ? entry.count
-    : 0;
+  var count =
+    typeof entry.count === "number" && isFinite(entry.count) && entry.count > 0 ? entry.count : 0;
   if (count <= 0) {
     return 0;
   }
-  var now = (typeof nowMs === "number" && isFinite(nowMs)) ? nowMs : Date.now();
-  var lastUsed = (typeof entry.lastUsed === "number" && isFinite(entry.lastUsed) && entry.lastUsed > 0)
-    ? entry.lastUsed
-    : 0;
+  var now = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+  var lastUsed =
+    typeof entry.lastUsed === "number" && isFinite(entry.lastUsed) && entry.lastUsed > 0
+      ? entry.lastUsed
+      : 0;
   var ageMs = Math.max(0, now - lastUsed);
-  var decay = Math.pow(0.5, ageMs / FRECENCY_HALF_LIFE_MS);
+  var decay = 0.5 ** (ageMs / FRECENCY_HALF_LIFE_MS);
   var value = 100 * (1 + Math.log(count)) * decay;
   return isFinite(value) && value > 0 ? value : 0;
 }
@@ -37,25 +37,40 @@ function recordLaunch(state, url, nowMs, queryInput) {
         var key = keys[i];
         var item = state.frecency[key];
         if (typeof key === "string" && key.trim() !== "" && item && typeof item === "object") {
-          var c = (typeof item.count === "number" && isFinite(item.count) && item.count >= 0)
-            ? Math.floor(item.count)
-            : 0;
-          var lu = (typeof item.lastUsed === "number" && isFinite(item.lastUsed) && item.lastUsed >= 0)
-            ? item.lastUsed
-            : 0;
+          var c =
+            typeof item.count === "number" && isFinite(item.count) && item.count >= 0
+              ? Math.floor(item.count)
+              : 0;
+          var lu =
+            typeof item.lastUsed === "number" && isFinite(item.lastUsed) && item.lastUsed >= 0
+              ? item.lastUsed
+              : 0;
           nextFrecency[key] = { count: c, lastUsed: lu };
         }
       }
     }
-    if (state.promptHistory && typeof state.promptHistory === "object" && !Array.isArray(state.promptHistory)) {
+    if (
+      state.promptHistory &&
+      typeof state.promptHistory === "object" &&
+      !Array.isArray(state.promptHistory)
+    ) {
       var hKeys = Object.keys(state.promptHistory);
       for (var h = 0; h < hKeys.length; h++) {
         var hKey = hKeys[h];
         var hList = state.promptHistory[hKey];
-        if (typeof hKey === "string" && hKey.trim() !== "" && hKey !== "__proto__" && Array.isArray(hList)) {
+        if (
+          typeof hKey === "string" &&
+          hKey.trim() !== "" &&
+          hKey !== "__proto__" &&
+          Array.isArray(hList)
+        ) {
           var copy = [];
           for (var idx = 0; idx < hList.length && copy.length < 15; idx++) {
-            if (typeof hList[idx] === "string" && hList[idx].trim() !== "" && copy.indexOf(hList[idx].trim()) === -1) {
+            if (
+              typeof hList[idx] === "string" &&
+              hList[idx].trim() !== "" &&
+              copy.indexOf(hList[idx].trim()) === -1
+            ) {
               copy.push(hList[idx].trim());
             }
           }
@@ -71,10 +86,10 @@ function recordLaunch(state, url, nowMs, queryInput) {
     var targetUrl = url.trim();
     var prev = nextFrecency[targetUrl];
     var prevCount = prev ? prev.count : 0;
-    var now = (typeof nowMs === "number" && isFinite(nowMs) && nowMs >= 0) ? nowMs : Date.now();
+    var now = typeof nowMs === "number" && isFinite(nowMs) && nowMs >= 0 ? nowMs : Date.now();
     nextFrecency[targetUrl] = {
       count: prevCount + 1,
-      lastUsed: now
+      lastUsed: now,
     };
 
     if (typeof queryInput === "string" && queryInput.trim() !== "") {
@@ -93,13 +108,13 @@ function recordLaunch(state, url, nowMs, queryInput) {
   return {
     version: STATE_VERSION,
     frecency: nextFrecency,
-    promptHistory: nextHistory
+    promptHistory: nextHistory,
   };
 }
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     score: score,
-    recordLaunch: recordLaunch
+    recordLaunch: recordLaunch,
   };
 }

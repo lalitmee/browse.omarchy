@@ -8,6 +8,8 @@ Global bookmark manager, parameterized web search launcher, and live browser tab
 
 `browse.omarchy` summons an instant, keyboard-first floating overlay inside `omarchy-shell` (`WlrLayershell.namespace: "omarchy-menu"`) with native Omarchy theme colors, fonts, borders, glassy transparency, reduced motion, and translation catalog support.
 
+**Search your open tabs with Ctrl+T.** Install the [browse.omarchy Tab Bridge from the Chrome Web Store](https://chromewebstore.google.com/detail/browseomarchy-tab-bridge/mjamhggmckmeiglcdplfgpaaecggbjdf) and [connect it to the launcher](#browser-tabs-mode). Bookmark search and quicklinks work on their own.
+
 ## Features
 
 - **Unified bookmark & quicklink search:** Fuzzy + alias + frecency ranking across:
@@ -129,7 +131,7 @@ bin/browse add "Omarchy Docs" "https://omarchy.org/manual/"
 bin/browse add "GitHub Code" "https://github.com/search?q={input}&type=code" "Code keywords" --alias ghc --tags dev,search
 bin/browse list             # Print global bookmarks JSON
 bin/browse tabs list        # Print open browser tabs JSON
-bin/browse tabs setup       # Install Chromium/Brave/Vivaldi native messaging host
+bin/browse tabs setup  # Register the Chrome Web Store extension
 bin/browse edit             # Open bookmarks.json in omarchy-launch-editor
 ```
 
@@ -139,35 +141,22 @@ IPC target `browse` also exposes `toggle()`, `newBookmark()`, `tabs()`, `show()`
 
 Switch between **Bookmarks** and **Tabs** inside the launcher with `^T` (or bind `browse:tabs` directly, e.g. `SUPER + ALT + T` in `~/.config/hypr/bindings.lua`).
 
-Live tabs in Brave, Vivaldi, Google Chrome, and Chromium require the optional companion extension. While Chrome Web Store review is pending, you can load the extension unpacked from its [pinned source](https://github.com/lalitmee/browse.omarchy/tree/c813350528be2fe6e400d98cf8ac9b1c5d964e79/extension).
+During first-run setup, choose the browsers you want under **Search your open tabs**, then select **Finish and open store pages**. Browse registers the local host and opens the extension listing in each selected browser. Approve installation in each profile you want to connect. Leave all browsers unchecked to skip tab setup.
 
-1. Run this in Bash to download the pinned GitHub source archive, check its SHA-256 digest, and extract the extension into a new directory. The last line prints the directory to select in your browser.
+To connect later, open **Tabs** with **Ctrl+T**. When no browser is connected, choose **Connect browsers** (or press **Enter**) to open the same browser picker. Once a browser is connected, choose **Connect another browser** (or press **Ctrl+B** in Tabs) to select additional browsers.
 
-   ```bash
-   (
-     set -e
-     revision=c813350528be2fe6e400d98cf8ac9b1c5d964e79
-     digest=71688aec4727f67c2d8252c209ee322162f482a0e7d04958a50a6b790417ec0b
-     archive=$(mktemp)
-     trap 'rm -- "$archive"' EXIT
-     curl -fsSL "https://codeload.github.com/lalitmee/browse.omarchy/tar.gz/$revision" -o "$archive"
-     printf '%s  %s\n' "$digest" "$archive" | sha256sum --check
+To connect Brave, Vivaldi, Google Chrome, or Chromium manually:
 
-     extension_dir="${XDG_DATA_HOME:-$HOME/.local/share}/browse.omarchy/tab-bridge/$revision"
-     mkdir -p -- "$(dirname -- "$extension_dir")"
-     mkdir -- "$extension_dir"
-     tar -xzf "$archive" -C "$extension_dir" --strip-components=2 "browse.omarchy-$revision/extension"
-     printf '%s\n' "$extension_dir"
-   )
-   ```
-
-2. Install the native messaging host manifests from the installed plugin:
+1. Register the local native messaging host for the published extension. Run this once after installing the Omarchy plugin:
 
    ```bash
    "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/lalitmee.browse/bin/browse" tabs setup
    ```
 
-3. Open `brave://extensions`, `vivaldi://extensions`, or `chrome://extensions` in the browser you want to connect. Enable **Developer mode**, click **Load unpacked**, and select the directory printed in step 1. The extension's public key gives it the ID `oaioheaiemcjmndoefminonblmnnbghn`, which matches the native host allowlist.
+2. Install [browse.omarchy Tab Bridge from the Chrome Web Store](https://chromewebstore.google.com/detail/browseomarchy-tab-bridge/mjamhggmckmeiglcdplfgpaaecggbjdf) in each browser profile whose tabs you want to search.
+3. Open the launcher, press **Ctrl+T**, search by tab title or URL, and press **Enter** to switch to the selected tab.
+
+The extension shares open-tab metadata with the launcher locally. [Privacy policy](PRIVACY.md)
 
 ## Configuration & Storage
 
@@ -202,7 +191,7 @@ All files follow XDG directories (legacy `~/.config/browse/` is never read or mo
 ```
 
 - `defaultBrowser`: `"system"` delegates to `omarchy-launch-browser`, or specify an installed browser ID (e.g., `"brave"`, `"firefox"`, `"vivaldi"`). Launch precedence: session `^B` override > bookmark `browser` > `config.defaultBrowser`.
-- `deduplicateUrls`: When `true`, duplicate URLs resolve with priority `Global > External > Synced Browsers`.
+- `deduplicateUrls`: When `true`, duplicate URLs resolve with priority `Global > External > Synced Browsers`. Named Brave containers are distinct destinations even for the same URL.
 - `windowSize`: Overlay card preset — `"compact"` (`760×520`), `"standard"` (`920×620`), or `"large"` (`1080×720`).
 - `fontSize`: Plugin-local typography scale preset — `"compact"` (`0.9×`), `"standard"` (`1.0×`), `"large"` (`1.15×`), or `"xlarge"` (`1.3×`).
 
@@ -226,6 +215,30 @@ All files follow XDG directories (legacy `~/.config/browse/` is never read or mo
 
 - Only `http://` and `https://` URLs are accepted for bookmarks, launching, and clipboard copy.
 - Both `{input}` and `%s` placeholders are supported and URL-encoded via `encodeURIComponent` when launching.
+
+### Brave container bookmarks
+
+Enable Containers in Brave, then create a persistent named container in its Default
+profile. Add an entry like the following to an external bookmark file registered
+in `externalBookmarkFiles`:
+
+```json
+{
+  "title": "Example: Work",
+  "url": "https://example.com/",
+  "browser": "brave",
+  "container": "Work",
+  "alias": "example-work"
+}
+```
+
+The launcher opens the URL in the exact named Brave container. The container must
+exist, be unique, and be enabled in the Default browser profile. The launcher
+refuses other browser or private-window overrides for named containers rather than
+opening in an unintended session. Different containers may use the same URL;
+edit the source bookmark file to change a container bookmark. Reload the launcher
+after editing the external file. Containers isolate site sessions, not network
+identity. Keep private account labels in a local, private bookmark source.
 
 ## Testing
 

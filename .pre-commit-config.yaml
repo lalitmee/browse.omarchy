@@ -1,0 +1,52 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-json
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: check-executables-have-shebangs
+      - id: check-added-large-files
+        args: ["--maxkb=1000"]
+
+  - repo: https://github.com/biomejs/pre-commit
+    rev: v2.6.10
+    hooks:
+      - id: biome-check
+        files: ^(core/|tests/|defaults/|i18n/|manifest\.json|biome\.json)
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.11.13
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.10.0.1
+    hooks:
+      - id: shellcheck
+        files: ^(bin/browse|tests/.*\.sh)$
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.2.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args: [--strict]
+
+  - repo: local
+    hooks:
+      - id: qmllint
+        name: qmllint
+        entry: bash -c 'QMLLINT=$(command -v qmllint || echo /usr/lib/qt6/bin/qmllint); [ -x "$QMLLINT" ] || exit 0; ARGS=(); [ -d /usr/share/omarchy/shell ] && ARGS+=(-I /usr/share/omarchy/shell); exec "$QMLLINT" "${ARGS[@]}" "$@"' --
+        language: system
+        files: \.qml$
+      - id: js-unit-and-ui-guards
+        name: JS unit & UI guard tests
+        entry: node --test tests/*.test.js
+        language: system
+        pass_filenames: false
+        files: ^(core/|ui/|tests/|Launcher\.qml)

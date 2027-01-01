@@ -19,7 +19,7 @@ from typing import Any
 from browse_tab_runtime import tabs_runtime_dir
 
 HOST_NAME = "com.lalitmee.browse"
-DEFAULT_EXTENSION_ID = "oaioheaiemcjmndoefminonblmnnbghn"
+DEFAULT_EXTENSION_ID = "mjamhggmckmeiglcdplfgpaaecggbjdf"
 
 NATIVE_HOST_DIRS = [
     ("chrome", Path.home() / ".config/google-chrome/NativeMessagingHosts"),
@@ -103,11 +103,13 @@ def detect_parent_browser() -> tuple[str, str] | None:
         parts: list[str] = []
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as fh:
-                parts.append(fh.read().replace(b"\x00", b" ").decode("utf-8", errors="replace").lower())
+                parts.append(
+                    fh.read().replace(b"\x00", b" ").decode("utf-8", errors="replace").lower()
+                )
         except OSError:
             pass
         try:
-            with open(f"/proc/{pid}/comm", "r", encoding="utf-8", errors="replace") as fh:
+            with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as fh:
                 parts.append(fh.read().strip().lower())
         except OSError:
             pass
@@ -123,7 +125,7 @@ def detect_parent_browser() -> tuple[str, str] | None:
         if "chromium" in hay:
             return ("chromium", "Chromium")
         try:
-            with open(f"/proc/{pid}/stat", "r", encoding="utf-8", errors="replace") as fh:
+            with open(f"/proc/{pid}/stat", encoding="utf-8", errors="replace") as fh:
                 stat_text = fh.read()
             rparen = stat_text.rfind(")")
             if rparen >= 0:
@@ -178,7 +180,7 @@ def run_native_host() -> int:
         while not stop_event.is_set():
             try:
                 conn, _ = server.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break
@@ -188,14 +190,21 @@ def run_native_host() -> int:
                     if not raw:
                         continue
                     req = json.loads(raw)
-                    if isinstance(req, dict) and req.get("cmd") in ("focus", "close", "refresh", "ping"):
+                    if isinstance(req, dict) and req.get("cmd") in (
+                        "focus",
+                        "close",
+                        "refresh",
+                        "ping",
+                    ):
                         write_native_message(sys.stdout.buffer, stdout_lock, req)
                         conn.sendall(b'{"ok":true}\n')
                     else:
                         conn.sendall(b'{"ok":false,"error":"invalid command"}\n')
                 except Exception as exc:
                     try:
-                        conn.sendall((json.dumps({"ok": False, "error": str(exc)}) + "\n").encode("utf-8"))
+                        conn.sendall(
+                            (json.dumps({"ok": False, "error": str(exc)}) + "\n").encode("utf-8")
+                        )
                     except OSError:
                         pass
 
@@ -210,8 +219,14 @@ def run_native_host() -> int:
             if msg is None:
                 break
             if isinstance(msg, dict) and msg.get("type") == "tabs_snapshot":
-                browser_id = parent_browser[0] if parent_browser else str(msg.get("browserId") or "browser")
-                browser_name = parent_browser[1] if parent_browser else str(msg.get("browserName") or "Browser")
+                browser_id = (
+                    parent_browser[0] if parent_browser else str(msg.get("browserId") or "browser")
+                )
+                browser_name = (
+                    parent_browser[1]
+                    if parent_browser
+                    else str(msg.get("browserName") or "Browser")
+                )
                 snapshot = {
                     "pid": pid,
                     "socketPath": str(sock_path),
