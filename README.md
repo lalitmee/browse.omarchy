@@ -153,7 +153,7 @@ To connect Brave, Vivaldi, Google Chrome, or Chromium manually:
    "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/lalitmee.browse/bin/browse" tabs setup --browser brave
    ```
 
-   Use `--browser chrome`, `--browser brave`, `--browser vivaldi`, or `--browser chromium`; repeat the flag to select multiple browsers. Setup leaves identical manifests alone, refuses conflicting registrations or symlinked paths, and does not touch unselected browsers. Inspect and back up a conflicting registration yourself before retrying.
+   Use `--browser chrome`, `--browser brave`, `--browser vivaldi`, or `--browser chromium`; repeat the flag to select multiple browsers. Setup leaves identical manifests alone, refuses conflicting registrations, symlinked paths, or unsafe ownership and write permissions on the manifest or any parent directory, and does not touch unselected browsers. Inspect and back up a conflicting registration yourself before retrying.
 
 2. Install [browse.omarchy Tab Bridge from the Chrome Web Store](https://chromewebstore.google.com/detail/browseomarchy-tab-bridge/mjamhggmckmeiglcdplfgpaaecggbjdf) in each browser profile whose tabs you want to search.
 3. Open the launcher, press **Ctrl+T**, search by tab title or URL, and press **Enter** to switch to the selected tab.

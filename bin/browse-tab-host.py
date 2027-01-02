@@ -67,11 +67,29 @@ def write_native_message(stream: Any, lock: threading.Lock, payload: dict[str, A
         stream.flush()
 
 
+def require_trusted_host_parent(fd: int, path: Path) -> None:
+    """Validate the opened directory itself, not a raceable pathname."""
+    info = os.fstat(fd)
+    # Root-owned sticky shared parents (such as /tmp) protect child entries
+    # owned by root or this user from replacement by another local user.
+    root_owned_sticky = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid not in (0, os.geteuid())
+        or (info.st_mode & 0o022 and not root_owned_sticky)
+    ):
+        raise PermissionError(f"unsafe native host parent directory: {path}")
+
+
 def open_host_directory(path: Path) -> int:
-    """Walk from the filesystem root; never follow symlinks in the destination."""
+    """Walk and validate every directory; never follow symlinks in the destination."""
+    if not path.is_absolute() or ".." in path.parts:
+        raise ValueError("native host directory must be an absolute path without parent traversal")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fd = os.open(path.anchor, flags)
+    current = Path(path.anchor)
+    fd = os.open(current, flags)
     try:
+        require_trusted_host_parent(fd, current)
         for part in path.parts[1:]:
             try:
                 child = os.open(part, flags, dir_fd=fd)
@@ -83,6 +101,8 @@ def open_host_directory(path: Path) -> int:
                 child = os.open(part, flags, dir_fd=fd)
             os.close(fd)
             fd = child
+            current /= part
+            require_trusted_host_parent(fd, current)
         info = os.fstat(fd)
         if info.st_uid != os.geteuid() or info.st_mode & 0o022:
             raise ValueError("native host directory must be user-owned and not writable by others")
@@ -103,10 +123,13 @@ def check_existing_host(fd: int, name: str, manifest: dict[str, Any]) -> bool:
         if (
             not stat.S_ISREG(info.st_mode)
             or info.st_uid != os.geteuid()
+            or info.st_mode & 0o022
             or info.st_nlink != 1
             or info.st_size > 65536
         ):
-            raise ValueError("existing native host manifest is not a safe regular file")
+            raise ValueError(
+                "existing native host manifest is not a safe user-owned regular file; left unchanged"
+            )
         try:
             current = json.loads(fh.read(65537))
         except (ValueError, UnicodeError) as exc:

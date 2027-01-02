@@ -2,10 +2,15 @@
 
 import json
 import os
+import runpy
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 BROWSE = ROOT / "bin/browse"
@@ -174,3 +179,80 @@ class TabHostSetupTests(unittest.TestCase):
         target.parent.chmod(0o777)
         self.assertNotEqual(self.setup_cli("--browser", "brave").returncode, 0)
         self.assertFalse(target.exists())
+
+    def test_identical_world_or_group_writable_manifest_is_refused(self):
+        first = self.setup_cli("--browser", "brave")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        target = self.target("brave")
+        before = target.read_bytes()
+        for mode in (0o660, 0o606, 0o666):
+            with self.subTest(mode=oct(mode)):
+                target.chmod(mode)
+                result = self.setup_cli("--browser", "brave")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(target.read_bytes(), before)
+                self.assertEqual(target.stat().st_mode & 0o777, mode)
+
+    def test_writable_ancestor_is_refused_before_manifest_creation(self):
+        target = self.target("brave")
+        target.parent.mkdir(parents=True)
+        for parent in (self.home, self.home / ".config", target.parent.parent):
+            original_mode = parent.stat().st_mode & 0o777
+            for mode in (0o775, 0o777, 0o1777):
+                with self.subTest(parent=parent.name, mode=oct(mode)):
+                    parent.chmod(mode)
+                    try:
+                        result = self.setup_cli("--browser", "brave")
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertFalse(target.exists())
+                    finally:
+                        parent.chmod(original_mode)
+                        if target.exists():
+                            # Test fixture only: keep each subtest independent.
+                            target.unlink()
+
+    def test_safe_0644_identical_manifest_remains_compatible(self):
+        first = self.setup_cli("--browser", "brave")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        target = self.target("brave")
+        target.chmod(0o644)
+        before = target.stat()
+        result = self.setup_cli("--browser", "brave")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(target.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o644)
+
+    def test_unsafe_ancestor_prevents_creation_of_missing_descendants(self):
+        config = self.home / ".config"
+        config.mkdir(mode=0o777)
+        config.chmod(0o777)
+        result = self.setup_cli("--browser", "brave")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(config.iterdir()), [])
+
+    def test_parent_policy_rejects_foreign_ownership_and_unsafe_modes(self):
+        # Synthetic fstat metadata tests ownership rules without creating
+        # files owned by other real users or requiring elevated privileges.
+        with patch.object(sys, "path", [str(ROOT / "bin"), *sys.path]):
+            host = runpy.run_path(str(ROOT / "bin" / "browse-tab-host.py"))
+        check = host["require_trusted_host_parent"]
+        policy_cases = (
+            (0, 0o755, True),
+            (0, 0o1777, True),
+            (0, 0o777, False),
+            (1000, 0o755, True),
+            (1000, 0o775, False),
+            (1000, 0o1777, False),
+            (2000, 0o755, False),
+            (2000, 0o1777, False),
+        )
+        with patch.object(os, "geteuid", return_value=1000):
+            for owner, mode, expected in policy_cases:
+                with self.subTest(owner=owner, mode=oct(mode)):
+                    info = SimpleNamespace(st_uid=owner, st_mode=stat.S_IFDIR | mode)
+                    with patch.object(os, "fstat", return_value=info):
+                        if expected:
+                            check(42, Path("/fixture"))
+                        else:
+                            with self.assertRaises(PermissionError):
+                                check(42, Path("/fixture"))
