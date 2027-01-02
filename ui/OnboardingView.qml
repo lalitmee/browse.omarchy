@@ -234,12 +234,23 @@ FocusScope {
     }
   }
 
+  function setupCommand() {
+    var args = [decodeURIComponent(Qt.resolvedUrl("../bin/browse").toString().replace(/^file:\/\//, "")), "tabs", "setup"]
+    for (var opener of view.confirmedOpeners) {
+      args.push("--browser", opener.id === "google-chrome" ? "chrome" : opener.id)
+    }
+    return args
+  }
+
   Process {
     id: setupProcess
-    command: [decodeURIComponent(Qt.resolvedUrl("../bin/browse").toString().replace(/^file:\/\//, "")), "tabs", "setup"]
+    command: view.setupCommand()
+    stderr: StdioCollector { id: setupStderr; waitForEnd: true }
     onExited: function(exitCode) {
       if (exitCode !== 0) {
         view.setupError = view.tr("onboarding.tabSetupError", "Could not register Tab Bridge. Retry, or clear the browser choices to continue.")
+        var detail = setupStderr.text.trim()
+        if (detail.length) view.setupError += "\n" + detail
         return
       }
       for (var opener of view.confirmedOpeners) {

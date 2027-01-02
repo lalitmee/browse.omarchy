@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 const UI_DIR = path.join(ROOT_DIR, "ui");
@@ -380,4 +381,24 @@ test("all ui/*.qml views scale typography via fontTokens and SettingsView expose
       `${base} should bind font.pixelSize to fontTokens.* instead of Style.font.*`,
     );
   }
+});
+
+test("Tab Bridge onboarding forwards only confirmed browser IDs to setup", () => {
+  const qml = fs.readFileSync(path.join(UI_DIR, "OnboardingView.qml"), "utf8");
+  const functions = extractBraceBlocks(qml, /function setupCommand\(\)/);
+  assert.equal(functions.length, 1);
+  assert.match(qml, /command:\s*view\.setupCommand\(\)/);
+  const args = vm.runInNewContext(`${functions[0]}; setupCommand();`, {
+    view: { confirmedOpeners: [{ id: "google-chrome" }, { id: "brave" }] },
+    Qt: { resolvedUrl: () => "file:///tmp/browse" },
+  });
+  assert.deepEqual(Array.from(args), [
+    "/tmp/browse",
+    "tabs",
+    "setup",
+    "--browser",
+    "chrome",
+    "--browser",
+    "brave",
+  ]);
 });

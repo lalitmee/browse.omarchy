@@ -6,13 +6,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import secrets
 import signal
 import socket
+import stat
 import struct
 import sys
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -63,11 +67,82 @@ def write_native_message(stream: Any, lock: threading.Lock, payload: dict[str, A
         stream.flush()
 
 
-def install_native_hosts(extension_ids: list[str]) -> dict[str, Any]:
-    ids = [eid.strip() for eid in extension_ids if eid and eid.strip()]
-    if not ids:
-        ids = [DEFAULT_EXTENSION_ID]
-    origins = [f"chrome-extension://{eid}/" for eid in dict.fromkeys(ids)]
+def open_host_directory(path: Path) -> int:
+    """Walk from the filesystem root; never follow symlinks in the destination."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(path.anchor, flags)
+    try:
+        for part in path.parts[1:]:
+            try:
+                child = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                try:
+                    os.mkdir(part, 0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        info = os.fstat(fd)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise ValueError("native host directory must be user-owned and not writable by others")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def check_existing_host(fd: int, name: str, manifest: dict[str, Any]) -> bool:
+    """An identical regular manifest is already installed; any collision is refused."""
+    try:
+        existing = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+    except FileNotFoundError:
+        return False
+    with os.fdopen(existing, "rb") as fh:
+        info = os.fstat(fh.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_nlink != 1
+            or info.st_size > 65536
+        ):
+            raise ValueError("existing native host manifest is not a safe regular file")
+        try:
+            current = json.loads(fh.read(65537))
+        except (ValueError, UnicodeError) as exc:
+            raise ValueError("existing native host manifest is invalid; left unchanged") from exc
+        if current != manifest:
+            raise ValueError("existing native host manifest differs; left unchanged")
+    return True
+
+
+def create_host_manifest(fd: int, name: str, manifest: dict[str, Any]) -> None:
+    """Publish a complete new manifest atomically, without replacing any file."""
+    temporary = f".{name}.{secrets.token_hex(16)}"
+    handle = os.open(
+        temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd
+    )
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as fh:
+            os.fchmod(fh.fileno(), 0o600)
+            json.dump(manifest, fh, indent=2)
+            fh.write("\n")
+        # link() fails if the destination appeared since our preflight. Unlike
+        # replace(), it cannot clobber an unrelated manifest or a symlink.
+        os.link(temporary, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+    finally:
+        os.unlink(temporary, dir_fd=fd)
+
+
+def install_native_hosts(browser_ids: list[str], extension_ids: list[str]) -> dict[str, Any]:
+    destinations = dict(NATIVE_HOST_DIRS)
+    selected = list(dict.fromkeys(browser_ids))
+    if not selected or any(browser not in destinations for browser in selected):
+        raise ValueError("select at least one supported browser")
+    ids = list(dict.fromkeys(extension_ids or [DEFAULT_EXTENSION_ID]))
+    if any(not re.fullmatch(r"[a-p]{32}", eid) for eid in ids):
+        raise ValueError("extension IDs must contain exactly 32 characters from a to p")
+    origins = [f"chrome-extension://{eid}/" for eid in ids]
     host_script = str(Path(__file__).resolve())
     manifest = {
         "name": HOST_NAME,
@@ -76,14 +151,29 @@ def install_native_hosts(extension_ids: list[str]) -> dict[str, Any]:
         "type": "stdio",
         "allowed_origins": origins,
     }
+    name = f"{HOST_NAME}.json"
     installed = []
-    for browser_id, host_dir in NATIVE_HOST_DIRS:
-        host_dir.mkdir(parents=True, exist_ok=True)
-        target = host_dir / f"{HOST_NAME}.json"
-        with open(target, "w", encoding="utf-8") as fh:
-            json.dump(manifest, fh, indent=2)
-            fh.write("\n")
-        installed.append({"browser": browser_id, "path": str(target)})
+    with ExitStack() as directories:
+        pending = []
+        # Preflight every selected destination before publishing any manifest.
+        # Directory descriptors keep writes pinned even if a path is renamed.
+        for browser_id in selected:
+            host_dir = destinations[browser_id]
+            try:
+                fd = open_host_directory(host_dir)
+                directories.callback(os.close, fd)
+                exists = check_existing_host(fd, name, manifest)
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"{browser_id}: {exc}") from exc
+            pending.append((browser_id, host_dir, fd, exists))
+
+        for browser_id, host_dir, fd, exists in pending:
+            try:
+                if not exists:
+                    create_host_manifest(fd, name, manifest)
+            except OSError as exc:
+                raise ValueError(f"{browser_id}: native host not created: {exc}") from exc
+            installed.append({"browser": browser_id, "path": str(host_dir / name)})
 
     return {
         "ok": True,
@@ -245,9 +335,16 @@ def run_native_host() -> int:
 def main() -> int:
     if len(sys.argv) >= 2 and sys.argv[1] == "install-hosts":
         parser = argparse.ArgumentParser(prog="browse-tab-host.py install-hosts")
+        parser.add_argument(
+            "--browser", action="append", required=True, choices=dict(NATIVE_HOST_DIRS)
+        )
         parser.add_argument("--extension-id", action="append", default=[])
         args = parser.parse_args(sys.argv[2:])
-        result = install_native_hosts(args.extension_id)
+        try:
+            result = install_native_hosts(args.browser, args.extension_id)
+        except (OSError, ValueError) as exc:
+            print(f"Tab Bridge setup refused: {exc}", file=sys.stderr)
+            return 1
         print(json.dumps(result, indent=2))
         return 0
 

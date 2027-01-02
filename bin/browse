@@ -25,7 +25,8 @@ Terminal Commands:
       [--browser <id>] [--alias <alias>] [--tags <csv>] [--config-dir <dir>]
   list [--config-dir <dir>]    Print global bookmarks as JSON
   tabs list                    Print live open browser tabs as JSON
-  tabs setup [--extension-id]  Install Chromium/Brave/Vivaldi native host manifests
+  tabs setup --browser <id> [--browser <id>] [--extension-id <id>]
+                               Register only selected browser hosts
   edit                         Open bookmarks.json in omarchy-launch-editor
   -h, --help                   Show this help message
 EOF

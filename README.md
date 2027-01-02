@@ -131,7 +131,7 @@ bin/browse add "Omarchy Docs" "https://omarchy.org/manual/"
 bin/browse add "GitHub Code" "https://github.com/search?q={input}&type=code" "Code keywords" --alias ghc --tags dev,search
 bin/browse list             # Print global bookmarks JSON
 bin/browse tabs list        # Print open browser tabs JSON
-bin/browse tabs setup  # Register the Chrome Web Store extension
+bin/browse tabs setup --browser brave  # Register the Chrome Web Store extension in Brave
 bin/browse edit             # Open bookmarks.json in omarchy-launch-editor
 ```
 
@@ -150,8 +150,10 @@ To connect Brave, Vivaldi, Google Chrome, or Chromium manually:
 1. Register the local native messaging host for the published extension. Run this once after installing the Omarchy plugin:
 
    ```bash
-   "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/lalitmee.browse/bin/browse" tabs setup
+   "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/lalitmee.browse/bin/browse" tabs setup --browser brave
    ```
+
+   Use `--browser chrome`, `--browser brave`, `--browser vivaldi`, or `--browser chromium`; repeat the flag to select multiple browsers. Setup leaves identical manifests alone, refuses conflicting registrations or symlinked paths, and does not touch unselected browsers. Inspect and back up a conflicting registration yourself before retrying.
 
 2. Install [browse.omarchy Tab Bridge from the Chrome Web Store](https://chromewebstore.google.com/detail/browseomarchy-tab-bridge/mjamhggmckmeiglcdplfgpaaecggbjdf) in each browser profile whose tabs you want to search.
 3. Open the launcher, press **Ctrl+T**, search by tab title or URL, and press **Enter** to switch to the selected tab.
